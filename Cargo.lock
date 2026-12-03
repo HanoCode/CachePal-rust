@@ -467,7 +467,9 @@ name = "cachepal-ai"
 version = "0.1.0"
 dependencies = [
  "cachepal-core",
+ "hyper-rustls",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
 ]
@@ -493,12 +495,14 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "glob",
+ "hyper-rustls",
  "image",
  "libc",
  "notify",
  "pbkdf2",
  "regex",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha1",
@@ -3660,7 +3664,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",

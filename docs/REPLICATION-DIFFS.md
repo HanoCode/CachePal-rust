@@ -59,3 +59,5 @@
 - 不删减原项目任何已有功能点；若某点无法复刻，必须先在本文档登记，不得静默省略。
 - 不改变 CLI 输出结构、退出码、事件名、JSON 字段名与错误文案。
 - 不把未实现能力伪装成空成功值；必须返回 `NotImplemented` 或显式错误。
+| D13 | 交叉编译验证 | Go 侧 GOOS/GOARCH 可直接交叉编译 | Rust TLS 后端（aws-lc-sys/ring）需要目标平台 C 编译器，本机无 x86_64-linux-gnu-gcc / Windows cross-cc，完整交叉编译不可用 | 已做的替代核对：所有平台分支（trash/sysmaint/update/dirindex/diskusage/regresidue/contextmenu/elevate/fda）都有显式实现与单测，平台缺失路径显式返回 Unsupported，不静默降级；`scripts/verify-platform-parity.sh` 输出平台分支分布清单供人工核对 |
+| D14 | reqwest TLS 后端 | Go 侧 crypto/tls 系统库 | reqwest `rustls-no-provider` + workspace rustls（ring 后端） | 避免 aws-lc-sys 的 C 编译依赖；macOS 实测通过（267 测试），Windows/Linux 待有交叉工具链后核对 |
