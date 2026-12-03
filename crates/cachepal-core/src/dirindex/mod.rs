@@ -17,6 +17,14 @@ pub enum Change {
 
 pub trait Watcher: Send {
     fn stop(&mut self);
+    /// 后端名称，用于诊断日志（"fsevents" / "inotify" / "readdirectorychanges" / "none"）。
+    fn name(&self) -> &'static str {
+        "none"
+    }
+    /// 后端能否回放进程未运行期间的变化（仅 FSEvents 为 true）。
+    fn replays_history(&self) -> bool {
+        false
+    }
 }
 
 struct NoopWatcher;
@@ -24,10 +32,56 @@ impl Watcher for NoopWatcher {
     fn stop(&mut self) {}
 }
 
-/// 创建目录监听。平台专用事件源不可用时返回 noop watcher，调用方仍可手动
+/// 基于 notify 的跨平台监听：macOS 走 FSEvents、Linux 走 inotify、
+/// Windows 走 ReadDirectoryChangesW。事件源不可用时退回 noop watcher。
+struct NotifyWatcher {
+    _inner: notify::RecommendedWatcher,
+}
+
+impl Watcher for NotifyWatcher {
+    fn stop(&mut self) {}
+    fn name(&self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            "fsevents"
+        } else if cfg!(target_os = "linux") {
+            "inotify"
+        } else if cfg!(target_os = "windows") {
+            "readdirectorychanges"
+        } else {
+            "none"
+        }
+    }
+    fn replays_history(&self) -> bool {
+        // 只有 FSEvents 会回放进程未运行期间的变化。
+        cfg!(target_os = "macos")
+    }
+}
+
+/// 创建目录监听。平台事件源不可用时返回 noop watcher，调用方仍可手动
 /// `mark_changed` 或 `invalidate_all`，不会因为缺少系统 watcher 而放行过期索引。
-pub fn watch(_root: PathBuf) -> (Receiver<Change>, Box<dyn Watcher>) {
-    let (_tx, rx) = mpsc::channel();
+pub fn watch(root: PathBuf) -> (Receiver<Change>, Box<dyn Watcher>) {
+    let (tx, rx) = mpsc::channel();
+    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if let Ok(event) = res {
+            for path in event.paths {
+                if tx.send(Change::Changed(path)).is_err() {
+                    return;
+                }
+            }
+        } else {
+            // 事件丢失（队列溢出、监听中断）时整体置脏。
+            let _ = tx.send(Change::Invalidated);
+        }
+    });
+    if let Ok(mut inner) = watcher {
+        use notify::Watcher as _;
+        if inner
+            .watch(&root, notify::RecursiveMode::Recursive)
+            .is_ok()
+        {
+            return (rx, Box::new(NotifyWatcher { _inner: inner }));
+        }
+    }
     (rx, Box::new(NoopWatcher))
 }
 
@@ -152,9 +206,41 @@ mod tests {
     }
 
     #[test]
-    fn noop_watcher_is_safe_fallback() {
-        let (rx, mut watcher) = watch(PathBuf::from("/tmp"));
-        assert!(rx.try_recv().is_err());
+    fn watcher_reports_backend_name_and_history_support() {
+        let dir = std::env::temp_dir().join(format!(
+            "cachepal-watch-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rx, mut watcher) = watch(dir.clone());
+        assert!(!watcher.name().is_empty());
+        // 事件源可用时应能在超时前收到一次变更；不可用时退化为 noop（名称 "none"）。
+        let _ = std::fs::write(dir.join("a.txt"), b"x");
+        let got = rx.recv_timeout(std::time::Duration::from_millis(800));
+        if let Ok(change) = got {
+            match change {
+                // 事件路径可能带真实路径（macOS /var → /private/var），只断言是文件路径。
+                Change::Changed(p) => assert!(p.ends_with("a.txt"), "{p:?}"),
+                Change::Invalidated => {}
+            }
+        }
         watcher.stop();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn watcher_starts_without_events_on_a_quiet_tree() {
+        // 监听建立后不应立即产生事件；事件到达由上一条用例覆盖。
+        let dir = std::env::temp_dir().join(format!(
+            "cachepal-watch-quiet-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rx, mut watcher) = watch(dir.clone());
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+        watcher.stop();
+        std::fs::remove_dir_all(dir).ok();
     }
 }

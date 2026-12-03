@@ -17,6 +17,7 @@ sha2 = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "blocking"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
 regex = "1"
+notify = "7"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
 sha1 = "0.10"

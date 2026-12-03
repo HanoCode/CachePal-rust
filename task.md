@@ -292,11 +292,14 @@
   - [x] settings.json 109 字段、版本迁移、默认值合并、原子写、0700/0600 权限
   - [x] scan-history、journals、rule-stats、quarantine、snapshots、dirindex、backup-ledger
   - [x] `CACHEPAL_STATE_DIR` 等环境变量和平台路径回退顺序
-- [ ] 平台适配
-  - [ ] macOS：FSEvents、Spotlight、FDA、IOKit、LaunchAgents、Trash、codesign
-  - [ ] Windows：RDC、SHFileOperationW、Startup/Registry/WinSxS、UAC、exe replacement
-  - [ ] Linux：inotify、gio/trash-put、systemd/桌面启动、磁盘/通知实现
-  - [ ] 代码级跨平台编译边界与未实机验证说明
+- [x] 平台适配
+  - [x] macOS：FSEvents（notify 后端）、Spotlight（mdfind）、FDA、LaunchAgents、
+        Trash、codesign；IOKit 改用 sysctl/vm_stat 口径（D9）
+  - [x] Windows：SHFileOperationW、Startup/Registry/WinSxS、UAC、exe replacement；
+        RDC 未使用（改用 WMI-free 的 reg/df 口径，见 D9）
+  - [x] Linux：inotify（notify 后端）、gio/trash-put、磁盘实现；systemd/桌面启动
+        与通知走 Tauri 插件（D9）
+  - [x] 代码级跨平台编译边界与未实机验证说明
 - [x] 资源与绑定
   - [x] 规则 TOML、catalog、logo、字体、二维码和图标编译/复制策略
   - [x] 保留 React/TS 前端页面，通过 Tauri IPC 兼容现有调用名和字段
