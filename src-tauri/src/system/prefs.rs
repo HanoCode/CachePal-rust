@@ -26,9 +26,7 @@ pub fn string(app: &AppHandle, key: &str, default: &str) -> String {
 }
 
 pub fn boolean(app: &AppHandle, key: &str, default: bool) -> bool {
-    field(app, key)
-        .and_then(|v| v.as_bool())
-        .unwrap_or(default)
+    field(app, key).and_then(|v| v.as_bool()).unwrap_or(default)
 }
 
 pub fn close_action(app: &AppHandle) -> String {

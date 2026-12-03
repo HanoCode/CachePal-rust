@@ -73,11 +73,16 @@ fn parse_version(input: &str) -> Option<([i64; 3], String)> {
 }
 
 fn newer(a: &str, b: &str) -> bool {
-    let (Some((left, left_pre)), Some((right, right_pre))) = (parse_version(a), parse_version(b)) else {
+    let (Some((left, left_pre)), Some((right, right_pre))) = (parse_version(a), parse_version(b))
+    else {
         return false;
     };
     if left != right {
-        return left.iter().zip(right.iter()).find(|(x, y)| x != y).is_some_and(|(x, y)| x > y);
+        return left
+            .iter()
+            .zip(right.iter())
+            .find(|(x, y)| x != y)
+            .is_some_and(|(x, y)| x > y);
     }
     match (left_pre.is_empty(), right_pre.is_empty()) {
         (true, false) => true,
@@ -159,7 +164,8 @@ pub async fn update_check() -> Result<Option<Release>, String> {
     if bytes.len() > 1 << 20 {
         return Err("更新信息过大".to_string());
     }
-    let mut release: Release = serde_json::from_slice(&bytes).map_err(|e| format!("更新信息格式错误：{e}"))?;
+    let mut release: Release =
+        serde_json::from_slice(&bytes).map_err(|e| format!("更新信息格式错误：{e}"))?;
     release.version = release.version.trim().trim_start_matches('v').to_string();
     if parse_version(&release.version).is_none() {
         return Err(format!("更新源的版本号无效：{}", release.version));
@@ -192,10 +198,16 @@ async fn download(app: &AppHandle, asset: &Asset, destination: &Path) -> Result<
     Err(last_error)
 }
 
-async fn fetch(app: &AppHandle, url: &Url, asset: &Asset, destination: &Path) -> Result<(), String> {
+async fn fetch(
+    app: &AppHandle,
+    url: &Url,
+    asset: &Asset,
+    destination: &Path,
+) -> Result<(), String> {
     use futures_util::StreamExt;
 
-    let response = client().await?
+    let response = client()
+        .await?
         .get(url.clone())
         .send()
         .await
@@ -203,7 +215,9 @@ async fn fetch(app: &AppHandle, url: &Url, asset: &Asset, destination: &Path) ->
     if !response.status().is_success() {
         return Err(format!("下载失败：{}", response.status()));
     }
-    let total = response.content_length().unwrap_or(asset.size.max(0) as u64);
+    let total = response
+        .content_length()
+        .unwrap_or(asset.size.max(0) as u64);
     let mut file = fs::File::create(destination).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let mut stream = response.bytes_stream();
@@ -213,7 +227,10 @@ async fn fetch(app: &AppHandle, url: &Url, asset: &Asset, destination: &Path) ->
         file.write_all(&chunk).map_err(|e| e.to_string())?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
-        let _ = app.emit("update:progress", serde_json::json!({ "done": done, "total": total }));
+        let _ = app.emit(
+            "update:progress",
+            serde_json::json!({ "done": done, "total": total }),
+        );
     }
     file.flush().map_err(|e| e.to_string())?;
     let digest = hex::encode(hasher.finalize());
@@ -229,7 +246,11 @@ async fn fetch(app: &AppHandle, url: &Url, asset: &Asset, destination: &Path) ->
 fn verify_download_signature(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        if !path.to_string_lossy().to_ascii_lowercase().ends_with(".exe") {
+        if !path
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".exe")
+        {
             return Ok(());
         }
         verify_windows_signature(path)
@@ -307,10 +328,12 @@ pub async fn update_stage(app: AppHandle, release: Release) -> Result<String, St
     if name.is_empty() {
         return Err("当前平台暂不支持自动更新".to_string());
     }
-    let asset = release
-        .assets
-        .get(name)
-        .ok_or_else(|| format!("版本 {} 没有适用于本机的安装包（{}）", release.version, name))?;
+    let asset = release.assets.get(name).ok_or_else(|| {
+        format!(
+            "版本 {} 没有适用于本机的安装包（{}）",
+            release.version, name
+        )
+    })?;
     let exe = self_path()?;
 
     #[cfg(target_os = "windows")]
@@ -321,16 +344,14 @@ pub async fn update_stage(app: AppHandle, release: Release) -> Result<String, St
         }
         let staged = exe.with_extension("exe.new");
         download(&app, asset, &staged).await?;
-        return Ok(staged.to_string_lossy().to_string());
+        Ok(staged.to_string_lossy().to_string())
     }
 
     #[cfg(target_os = "macos")]
     {
         let bundle = bundle_of(&exe)
             .ok_or("当前不是从 .app 启动，无法自动更新，请到下载页手动下载".to_string())?;
-        let parent = bundle
-            .parent()
-            .ok_or("无法定位应用所在目录".to_string())?;
+        let parent = bundle.parent().ok_or("无法定位应用所在目录".to_string())?;
         if !writable(parent) {
             return Err("没有权限替换程序所在的文件夹，请到下载页手动下载新版本".to_string());
         }
@@ -361,7 +382,7 @@ pub async fn update_stage(app: AppHandle, release: Release) -> Result<String, St
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
-        return Ok(staged.to_string_lossy().to_string());
+        Ok(staged.to_string_lossy().to_string())
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -390,7 +411,7 @@ pub fn update_install(staged: String) -> Result<(), String> {
             return Err(format!("无法放入新版本：{error}"));
         }
         let _ = fs::remove_file(&old);
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -407,7 +428,7 @@ pub fn update_install(staged: String) -> Result<(), String> {
         if let Some(dir) = staged.parent().and_then(Path::parent) {
             let _ = fs::remove_dir_all(dir);
         }
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]

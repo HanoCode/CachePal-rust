@@ -3102,3 +3102,32 @@ export interface UpdateStatusDTO {
     "checkedAt": string;
     "canSelfUpdate": boolean;
 }
+
+/**
+ * SystemAnalysisRequestDTO 系统分析请求
+ */
+export interface SystemAnalysisRequestDTO {
+    "analysisType": string;
+    "context": string;
+}
+
+/**
+ * SystemSuggestionDTO 系统建议
+ */
+export interface SystemSuggestionDTO {
+    "title": string;
+    "description": string;
+    "action": string;
+    "target": string;
+    "confidence": number;
+}
+
+/**
+ * SystemAnalysisResultDTO 系统分析结果
+ */
+export interface SystemAnalysisResultDTO {
+    "requestId": string;
+    "analysis": string;
+    "suggestions": SystemSuggestionDTO[] | null;
+    "metrics": { [_ in string]?: any } | null;
+}

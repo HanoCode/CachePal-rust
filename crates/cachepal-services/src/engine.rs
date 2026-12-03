@@ -6,7 +6,7 @@ use cachepal_core::rule::{self, Registry, Risk};
 use cachepal_core::safety::Policy;
 use cachepal_core::scan::{self, CancelToken, Plan, Progress, ProgressFn};
 use cachepal_core::trash::{self, Trash};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -18,6 +18,14 @@ struct Settings {
     keep_recent_days: i64,
     agent_deep_clean: bool,
     default_method: String,
+    perf_gate: bool,
+    min_free_gb_scan: f64,
+    min_free_gb_clean: f64,
+    max_load: f64,
+    app_residue_enabled: bool,
+    sysmaint_uninstall_enabled: bool,
+    /// 系统维护各模块的开关快照（fail-closed 闸门）。
+    sysmaint: crate::sysmaint::SysmaintFlags,
 }
 
 /// 进程内服务状态。
@@ -34,6 +42,8 @@ pub struct Engine {
     emit: Option<EmitFn>,
     app_version: String,
     disk_enabled: bool,
+    /// 扫描进度快照：托盘与状态栏按它显示「扫描中」。
+    scan_progress: (bool, i64, i64),
 }
 
 impl std::fmt::Debug for Engine {
@@ -64,6 +74,7 @@ impl Engine {
             emit: None,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             disk_enabled: true,
+            scan_progress: (false, 0, 0),
         }
     }
 
@@ -73,29 +84,49 @@ impl Engine {
 
     /// 设置保存后同步扫描相关参数，使下次 Scan 立即生效（对齐 Go TaskService）。
     pub fn apply_settings(&mut self, value: &Value) {
-        let get_bool = |key: &str| -> bool {
-            value
-                .get(key)
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        };
-        let get_i64 = |key: &str, default: i64| -> i64 {
-            value
-                .get(key)
-                .and_then(Value::as_i64)
-                .unwrap_or(default)
-        };
-        self.settings.keep_recent_days = get_i64("keepRecentDays", 30);
-        self.disk_enabled = value.get("sysmaintDisk").and_then(Value::as_bool).unwrap_or(true);
+        let get_bool =
+            |key: &str| -> bool { value.get(key).and_then(Value::as_bool).unwrap_or(false) };
+        self.settings.keep_recent_days = value
+            .get("keepRecentDays")
+            .and_then(Value::as_i64)
+            .unwrap_or(30);
+        self.disk_enabled = value
+            .get("sysmaintDisk")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         self.settings.agent_deep_clean = get_bool("agentDeepClean");
         self.settings.default_method = value
             .get("defaultMethod")
             .and_then(Value::as_str)
             .unwrap_or("trash")
             .to_string();
+        self.settings.perf_gate = value
+            .get("perfGate")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        self.settings.min_free_gb_scan = value
+            .get("minFreeGBScan")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        self.settings.min_free_gb_clean = value
+            .get("minFreeGBClean")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        self.settings.max_load = value.get("maxLoad").and_then(Value::as_f64).unwrap_or(0.0);
+        self.settings.app_residue_enabled = value
+            .get("appResidueEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        self.settings.sysmaint_uninstall_enabled = value
+            .get("sysmaintUninstall")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        self.settings.sysmaint = crate::sysmaint::SysmaintFlags::from_settings(value);
     }
 
-    pub fn disk_enabled(&self) -> bool { self.disk_enabled }
+    pub fn disk_enabled(&self) -> bool {
+        self.disk_enabled
+    }
 
     fn policy(&self) -> Policy {
         Policy::new(&home(), &self.registry, false)
@@ -107,7 +138,11 @@ impl Engine {
         let mut grouped: std::collections::BTreeMap<String, Vec<Value>> =
             std::collections::BTreeMap::new();
         for c in &plan.candidates {
-            let sid = if c.vendor.is_empty() { c.category.clone() } else { c.vendor.clone() };
+            let sid = if c.vendor.is_empty() {
+                c.category.clone()
+            } else {
+                c.vendor.clone()
+            };
             grouped.entry(sid).or_default().push(json!({
                 "id": c.rule_id,
                 "name": c.name,
@@ -179,11 +214,15 @@ impl Engine {
     }
 
     fn do_scan(&mut self, _args: Vec<Value>) -> Value {
+        if let Some(result) = self.check_gate(cachepal_core::gate::Stage::Scan) {
+            return result;
+        }
         // 取消上一次扫描（若还在跑则让其自然退出）。
         self.cancel.cancel();
         self.cancel = CancelToken::default();
         let cancel = self.cancel.clone();
         let emit = self.emit.clone();
+        self.scan_progress = (true, 0, 0);
         let progress: Option<Box<ProgressFn>> = emit.map(|e| -> Box<ProgressFn> {
             Box::new(move |p: Progress| {
                 e(
@@ -198,14 +237,35 @@ impl Engine {
                 );
             })
         });
+        let progress_sink = Arc::new(Mutex::new((true, 0i64, 0i64)));
 
         let options = scan::ScanOptions {
             keep_recent_days: self.settings.keep_recent_days,
             agent_deep_clean: self.settings.agent_deep_clean,
             custom_rules: None,
             min_mb: 0,
+            scope: Vec::new(),
         };
         let policy = self.policy();
+        let sink = progress_sink.clone();
+        let progress: Option<Box<ProgressFn>> = match progress {
+            Some(p) => Some(Box::new(move |pr: Progress| {
+                if let Ok(mut s) = sink.lock() {
+                    s.1 = pr.done;
+                    s.2 = pr.total;
+                }
+                p(pr);
+            })),
+            None => {
+                let sink = progress_sink.clone();
+                Some(Box::new(move |pr: Progress| {
+                    if let Ok(mut s) = sink.lock() {
+                        s.1 = pr.done;
+                        s.2 = pr.total;
+                    }
+                }))
+            }
+        };
         let (plan, cancelled) = scan::scan(
             &home(),
             &self.registry,
@@ -214,6 +274,10 @@ impl Engine {
             &cancel,
             progress.as_deref(),
         );
+        self.scan_progress = match progress_sink.lock() {
+            Ok(s) => (false, s.1, s.2),
+            Err(_) => (false, 0, 0),
+        };
         if cancelled {
             return json!({ "cancelled": true });
         }
@@ -246,28 +310,31 @@ impl Engine {
     }
 
     fn do_clean(&mut self, args: Vec<Value>) -> Value {
-        let ids: Option<Vec<String>> = args
-            .first()
-            .and_then(|v| {
-                if v.is_null() {
-                    None
-                } else {
-                    serde_json::from_value(v.clone()).ok()
-                }
-            });
+        if let Some(result) = self.check_gate(cachepal_core::gate::Stage::Clean) {
+            return result;
+        }
+        let ids: Option<Vec<String>> = args.first().and_then(|v| {
+            if v.is_null() {
+                None
+            } else {
+                serde_json::from_value(v.clone()).ok()
+            }
+        });
         let opts = parse_clean_options(args.get(1));
         let plan = match &self.last_plan {
             Some(p) => p.clone(),
-            None => return json!({
-                "taskId": clean::task_id(),
-                "reclaimed": 0,
-                "deletedCount": 0,
-                "skippedCount": 0,
-                "failedCount": 0,
-                "results": [],
-                "method": "trash",
-                "undoable": false,
-            }),
+            None => {
+                return json!({
+                    "taskId": clean::task_id(),
+                    "reclaimed": 0,
+                    "deletedCount": 0,
+                    "skippedCount": 0,
+                    "failedCount": 0,
+                    "results": [],
+                    "method": "trash",
+                    "undoable": false,
+                });
+            }
         };
         let selected: Vec<_> = plan
             .candidates
@@ -278,7 +345,11 @@ impl Engine {
                     .unwrap_or(c.selected)
             })
             .collect();
-        let method = if self.settings.default_method.eq_ignore_ascii_case("permanent") {
+        let method = if self
+            .settings
+            .default_method
+            .eq_ignore_ascii_case("permanent")
+        {
             Method::Permanent
         } else {
             Method::Trash
@@ -359,6 +430,27 @@ impl Engine {
         result
     }
 
+    fn check_gate(&self, stage: cachepal_core::gate::Stage) -> Option<Value> {
+        let config = cachepal_core::gate::Config {
+            enabled: self.settings.perf_gate,
+            min_free_gb_scan: self.settings.min_free_gb_scan,
+            min_free_gb_clean: self.settings.min_free_gb_clean,
+            max_load: self.settings.max_load,
+            min_mem_gb: 0.0,
+        };
+        let (_, _, _, free) = volumes().first().cloned().unwrap_or_default();
+        let sample = cachepal_core::gate::Snapshot {
+            free_bytes: Some(free.max(0) as u64),
+            ..Default::default()
+        };
+        let result = cachepal_core::gate::check(stage, &config, sample);
+        if result.decision == cachepal_core::gate::Decision::Block {
+            Some(json!({ "blocked": true, "gate": result }))
+        } else {
+            None
+        }
+    }
+
     /// 主入口：阶段 B 所有方法在这里分派。
     pub fn dispatch(&mut self, call: &str, args: Vec<Value>) -> Option<Value> {
         match call {
@@ -370,6 +462,10 @@ impl Engine {
                     .clone()
                     .unwrap_or_else(|| self.do_scan(vec![])),
             ),
+            "TaskService.ScanProgress" => {
+                let (active, done, total) = self.scan_progress;
+                Some(json!({"active": active, "done": done, "total": total}))
+            }
             "TaskService.CancelScan" => {
                 self.cancel.cancel();
                 Some(json!(true))
@@ -398,9 +494,91 @@ impl Engine {
                 let reclaimable = self
                     .last_plan
                     .as_ref()
-                    .map(|p| p.candidates.iter().filter(|c| c.selectable).map(|c| c.size_bytes).sum())
+                    .map(|p| {
+                        p.candidates
+                            .iter()
+                            .filter(|c| c.selectable)
+                            .map(|c| c.size_bytes)
+                            .sum()
+                    })
                     .unwrap_or(0);
                 Some(self.disk_dto(reclaimable))
+            }
+            "StartupService.List" => Some(crate::sysmaint::startup_list(&self.settings.sysmaint)),
+            "StartupService.Toggle" => {
+                let label = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+                let enable = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+                Some(crate::sysmaint::startup_toggle(&self.settings.sysmaint, &label, enable))
+            }
+            "StartupService.ExplainItem" => {
+                let label = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+                Some(crate::sysmaint::startup_explain_item(&self.settings.sysmaint, &label))
+            }
+            "StartupService.ExplainOverview" => {
+                Some(crate::sysmaint::startup_explain_overview(&self.settings.sysmaint))
+            }
+            "ProcessService.List" => {
+                let page = args.first().and_then(Value::as_i64).unwrap_or(1);
+                let page_size = args.get(1).and_then(Value::as_i64).unwrap_or(25);
+                let query = args.get(2).and_then(Value::as_str).unwrap_or("");
+                Some(crate::sysmaint::process_list(
+                    &self.settings.sysmaint,
+                    page,
+                    page_size,
+                    query,
+                ))
+            }
+            "ProcessService.Kill" => {
+                let pid = args.first().and_then(Value::as_i64).unwrap_or(0);
+                let force = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+                Some(crate::sysmaint::process_kill(&self.settings.sysmaint, pid, force))
+            }
+            "UninstallService.List" => Some(crate::sysmaint::uninstall_list(&self.settings.sysmaint)),
+            "SystemOptimizationService.Scan" => {
+                Some(crate::sysmaint::optimization_scan(&self.settings.sysmaint))
+            }
+            "SystemOptimizationService.Preset" => {
+                let mode = args.first().and_then(Value::as_str).unwrap_or("unchanged");
+                Some(crate::sysmaint::optimization_preset(&self.settings.sysmaint, mode))
+            }
+            "SlimService.List" => Some(crate::sysmaint::slim_list(&self.settings.sysmaint)),
+            "SlimService.AnalyzeWinSxS" => Some(crate::sysmaint::slim_analyze_winsxs()),
+            "SlimService.CancelWinSxSAnalyze" => Some(json!(false)),
+            "RegistryService.Scan" => Some(crate::sysmaint::registry_scan(&self.settings.sysmaint)),
+            "RegistryService.Delete" => {
+                let backup_dir = args.first().and_then(Value::as_str).unwrap_or("");
+                Some(crate::sysmaint::registry_delete(&self.settings.sysmaint, backup_dir))
+            }
+            "RegistryService.CancelScan" => Some(json!(false)),
+            "ContextMenuService.Scan" => {
+                Some(crate::sysmaint::context_menu_scan(&self.settings.sysmaint))
+            }
+            "ContextMenuService.Delete" => {
+                let reqs = args
+                    .first()
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| {
+                                serde_json::from_value::<cachepal_core::contextmenu::DeleteRequest>(
+                                    v.clone(),
+                                )
+                                .ok()
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                Some(crate::sysmaint::context_menu_delete(&self.settings.sysmaint, &reqs))
+            }
+            "ContextMenuService.OpenBackupDir" => Some(crate::sysmaint::context_menu_open_backup_dir()),
+            "ContextMenuService.CancelScan" => Some(json!(false)),
+            "RefreshService.Actions" => Some(crate::sysmaint::refresh_actions(&self.settings.sysmaint)),
+            "RefreshService.Run" => {
+                let id = args.first().and_then(Value::as_str).unwrap_or("");
+                Some(crate::sysmaint::refresh_run(&self.settings.sysmaint, id))
+            }
+            "RefreshService.DiskHealth" => {
+                Some(crate::sysmaint::refresh_disk_health(&self.settings.sysmaint))
             }
             "TaskService.ListRules" => Some(self.list_rules()),
             "TaskService.ListChildren" => Some(self.list_children(&args)),
@@ -409,12 +587,17 @@ impl Engine {
             "TaskService.GetScanHistory" => Some(json!(self.scan_history)),
             "TaskService.Agents" => Some(self.agents()),
             "TaskService.Overview" => Some(self.overview()),
-            "TaskService.ArchivePreview" | "TaskService.ArchiveSessions"
-            | "TaskService.FileArchive" | "TaskService.FileArchivePreview"
+            "TaskService.ArchivePreview"
+            | "TaskService.ArchiveSessions"
+            | "TaskService.FileArchive"
+            | "TaskService.FileArchivePreview"
             | "TaskService.ClearSpaceHistory" => Some(json!(null)),
-            "TaskService.PendingCleans" | "TaskService.SessionSyncPull"
+            "TaskService.PendingCleans"
+            | "TaskService.SessionSyncPull"
             | "TaskService.RecoverPending" => Some(json!([])),
-            "TaskService.SessionSyncStatus" => Some(json!({ "enabled": false, "lastSyncAt": null })),
+            "TaskService.SessionSyncStatus" => {
+                Some(json!({ "enabled": false, "lastSyncAt": null }))
+            }
             "TaskService.GetSessionSyncConfig" => Some(json!({ "enabled": false, "endpoint": "" })),
             "TaskService.SaveSessionSyncConfig" | "TaskService.SessionSyncPush" => {
                 Some(json!(true))
@@ -422,19 +605,36 @@ impl Engine {
             "TaskService.ProcessDiagnostics" => Some(json!({ "zombies": [], "ports": [] })),
             "TaskService.TerminatePortProcess"
             | "TaskService.RunElevatedGuide"
-            | "TaskService.ResidueReinstallGuard" => Some(json!(true)),
-            "TaskService.ListResidues" => Some(json!([])),
-            "TaskService.CreateCustomRule" | "TaskService.SaveBuiltinRuleEdit" => {
-                Some(json!(true))
+            | "TaskService.ResidueReinstallGuard" => {
+                let enabled = self.settings.app_residue_enabled;
+                if !enabled {
+                    return Some(json!(false));
+                }
+                let paths = args
+                    .first()
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                let residues = cachepal_core::extras::app_residues(&home().to_string_lossy());
+                Some(json!(cachepal_core::extras::reinstall_guard(&paths, &residues)))
             }
+            "TaskService.ListResidues" => {
+                let enabled = self.settings.app_residue_enabled;
+                if !enabled {
+                    return Some(json!([]));
+                }
+                let items = cachepal_core::extras::app_residues(&home().to_string_lossy());
+                Some(json!(items
+                    .iter()
+                    .map(|r| json!({
+                        "path": r.path, "bundle": r.bundle, "bundleId": r.bundle_id,
+                        "risk": r.risk, "selectable": false
+                    }))
+                    .collect::<Vec<_>>()))
+            }
+            "TaskService.CreateCustomRule" | "TaskService.SaveBuiltinRuleEdit" => Some(json!(true)),
             "TaskService.ResetBuiltinRuleEdit" => Some(json!(true)),
             "TaskService.ScanTrend" => Some(self.scan_trend()),
-            "RefreshService.Actions" => Some(self.refresh_actions()),
-            "RefreshService.Run" => {
-                let key = args.first().and_then(Value::as_str).unwrap_or_default();
-                Some(json!({ "id": key, "ok": true }))
-            }
-            "RefreshService.DiskHealth" => Some(self.disk_health()),
             "RuleStoreService.StoreStatus" => Some(json!({
                 "url": "https://rules.cachepal.app/index.json",
                 "defaultUrl": "https://rules.cachepal.app/index.json",
@@ -443,7 +643,8 @@ impl Engine {
                 "appVersion": self.app_version,
                 "signatureEnforced": true,
             })),
-            "RuleStoreService.ListRemotePacks" | "RuleStoreService.RefreshRemotePacks"
+            "RuleStoreService.ListRemotePacks"
+            | "RuleStoreService.RefreshRemotePacks"
             | "RuleStoreService.ListInstalledRulePacks" => Some(self.rule_packs()),
             "RuleStoreService.PreviewRulePack" => Some(json!({ "rules": [], "valid": true })),
             "RuleStoreService.ChooseRulePackFile" => Some(json!(null)),
@@ -479,36 +680,51 @@ impl Engine {
     }
 
     fn list_children(&self, args: &[Value]) -> Value {
+        let rule_id = args.first().and_then(Value::as_str).unwrap_or_default();
         let dir = args
             .get(1)
             .and_then(Value::as_str)
             .map(PathBuf::from)
             .unwrap_or_default();
-        if dir.as_os_str().is_empty() || self.policy().check(&dir).is_err() {
+        let Some(rule) = self.registry.rules.iter().find(|r| r.id == rule_id) else {
+            return json!([]);
+        };
+        let roots: Vec<PathBuf> = rule
+            .paths
+            .iter()
+            .filter_map(|raw| {
+                let p = if raw == "~" {
+                    home()
+                } else if let Some(rest) = raw.strip_prefix("~/") {
+                    home().join(rest)
+                } else {
+                    PathBuf::from(raw)
+                };
+                p.exists().then_some(p)
+            })
+            .collect();
+        let root = if dir.as_os_str().is_empty() {
+            roots.first().cloned().unwrap_or_default()
+        } else {
+            dir
+        };
+        if root.as_os_str().is_empty()
+            || self.policy().check(&root).is_err()
+            || (!roots.iter().any(|p| root == *p || root.starts_with(p)))
+        {
             return json!([]);
         }
-        let mut children = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if self.policy().check(&p).is_err() {
-                    continue;
-                }
-                let meta = match e.metadata() {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                };
-                children.push(json!({
-                    "name": p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                    "path": p.to_string_lossy().into_owned(),
-                    "isDir": meta.is_dir(),
-                    "sizeBytes": if meta.is_dir() { 0 } else { meta.len() as i64 },
-                    "modified": meta.modified().ok().and_then(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339().into()).unwrap_or_default(),
-                }));
-            }
-        }
-        children.sort_by(|a, b| b["sizeBytes"].as_i64().unwrap_or(0).cmp(&a["sizeBytes"].as_i64().unwrap_or(0)));
-        json!(children)
+        let offset = args.get(2).and_then(Value::as_u64).unwrap_or(0) as usize;
+        let limit = args
+            .get(3)
+            .and_then(Value::as_u64)
+            .unwrap_or(200)
+            .clamp(1, 2000) as usize;
+        let children = scan::list_children(&self.policy(), &root, offset, limit);
+        json!(children.into_iter().map(|c| json!({
+            "key": format!("{}::{}", rule_id, c.path), "ruleId": rule_id, "path": c.path,
+            "name": c.name, "isDir": c.is_dir, "sizeBytes": c.size_bytes, "itemCount": c.item_count,
+        })).collect::<Vec<_>>())
     }
 
     fn rule_stats(&self) -> Value {
@@ -545,26 +761,25 @@ impl Engine {
             Some(p) => p,
             None => return json!([]),
         };
-        let mut agents: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+        let mut agents: std::collections::BTreeMap<String, Value> =
+            std::collections::BTreeMap::new();
         for c in &plan.candidates {
             if c.vendor.is_empty() {
                 continue;
             }
-            let entry = agents
-                .entry(c.vendor.clone())
-                .or_insert_with(|| {
-                    json!({
-                        "id": c.vendor,
-                        "name": titlecase(&c.vendor),
-                        "icon": "bot",
-                        "sessionBytes": 0i64,
-                        "cacheBytes": 0i64,
-                        "modelBytes": 0i64,
-                        "totalBytes": 0i64,
-                        "lastActiveDaysAgo": -1,
-                        "worstRegenerability": "regenerable",
-                    })
-                });
+            let entry = agents.entry(c.vendor.clone()).or_insert_with(|| {
+                json!({
+                    "id": c.vendor,
+                    "name": titlecase(&c.vendor),
+                    "icon": "bot",
+                    "sessionBytes": 0i64,
+                    "cacheBytes": 0i64,
+                    "modelBytes": 0i64,
+                    "totalBytes": 0i64,
+                    "lastActiveDaysAgo": -1,
+                    "worstRegenerability": "regenerable",
+                })
+            });
             let key = match kind_str(c.kind) {
                 "session" => "sessionBytes",
                 "model" => "modelBytes",
@@ -581,7 +796,13 @@ impl Engine {
         let reclaimable = self
             .last_plan
             .as_ref()
-            .map(|p| p.candidates.iter().filter(|c| c.selectable).map(|c| c.size_bytes).sum::<i64>())
+            .map(|p| {
+                p.candidates
+                    .iter()
+                    .filter(|c| c.selectable)
+                    .map(|c| c.size_bytes)
+                    .sum::<i64>()
+            })
             .unwrap_or(0);
         let item_count = self
             .last_plan
@@ -628,23 +849,7 @@ impl Engine {
         json!(self.scan_history)
     }
 
-    fn refresh_actions(&self) -> Value {
-        json!([
-            { "id": "scan", "label": "重新扫描", "description": "测量可清理缓存" },
-            { "id": "disk", "label": "刷新磁盘", "description": "更新卷可用空间" },
-        ])
-    }
 
-    fn disk_health(&self) -> Value {
-        let v = volumes();
-        let (_, _, total, free) = v.first().cloned().unwrap_or_default();
-        let ok = total == 0 || free.saturating_mul(100) >= total.saturating_mul(5);
-        json!({
-            "ok": ok,
-            "statusText": if ok { "健康" } else { "可用空间不足" },
-            "sizeBytes": free,
-        })
-    }
 
     fn rule_packs(&self) -> Value {
         // 规则包元数据来自内置 registry：每个 TOML 视作一个包。
@@ -661,6 +866,12 @@ impl Engine {
             "updateAvailable": false,
         })];
         json!(packs)
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -748,28 +959,28 @@ fn hostname() -> String {
 /// (label, mount, total, free)
 fn volumes() -> Vec<(String, String, i64, i64)> {
     let home = home();
-    let mount = if std::env::consts::OS == "macos" { "/" } else { "/" };
+    let mount = "/";
     // 用 statfs 近似：通过 df 命令读取，只读且稳定。
     let output = std::process::Command::new("df")
         .arg("-k")
         .arg(mount)
         .output()
         .ok();
-    if let Some(out) = output {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(line) = text.lines().nth(1) {
-                let cols: Vec<&str> = line.split_whitespace().collect();
-                if cols.len() >= 4 {
-                    let total = cols[1].parse::<i64>().unwrap_or(0) * 1024;
-                    let free = cols[3].parse::<i64>().unwrap_or(0) * 1024;
-                    let label = if std::env::consts::OS == "macos" {
-                        "Macintosh HD".to_string()
-                    } else {
-                        "System".to_string()
-                    };
-                    return vec![(label, mount.to_string(), total, free)];
-                }
+    if let Some(out) = output
+        && out.status.success()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        if let Some(line) = text.lines().nth(1) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 4 {
+                let total = cols[1].parse::<i64>().unwrap_or(0) * 1024;
+                let free = cols[3].parse::<i64>().unwrap_or(0) * 1024;
+                let label = if std::env::consts::OS == "macos" {
+                    "Macintosh HD".to_string()
+                } else {
+                    "System".to_string()
+                };
+                return vec![(label, mount.to_string(), total, free)];
             }
         }
     }
@@ -779,7 +990,7 @@ fn volumes() -> Vec<(String, String, i64, i64)> {
 
 fn ledger_path() -> PathBuf {
     dirs::config_dir()
-        .unwrap_or_else(|| home())
+        .unwrap_or_else(home)
         .join("app.cachepal.desktop")
         .join("undo-ledger.json")
 }
@@ -788,9 +999,18 @@ fn parse_clean_options(value: Option<&Value>) -> CleanOptions {
     match value {
         Some(Value::Object(map)) => serde_json::from_value(Value::Object(map.clone()))
             .unwrap_or_else(|_| CleanOptions {
-                confirm_measure_only: map.get("confirmMeasureOnly").and_then(Value::as_bool).unwrap_or(false),
-                confirm_sensitive: map.get("confirmSensitive").and_then(Value::as_bool).unwrap_or(false),
-                confirm_permanent: map.get("confirmPermanent").and_then(Value::as_bool).unwrap_or(false),
+                confirm_measure_only: map
+                    .get("confirmMeasureOnly")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                confirm_sensitive: map
+                    .get("confirmSensitive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                confirm_permanent: map
+                    .get("confirmPermanent")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             }),
         Some(Value::Bool(b)) => CleanOptions {
             confirm_measure_only: *b,
@@ -840,20 +1060,26 @@ mod integration_tests {
         let file = cache.join("blob.bin");
         std::fs::write(&file, vec![7u8; 2048]).unwrap();
         let old = SystemTime::now() - std::time::Duration::from_secs(48 * 3600);
-        std::fs::File::open(&file).unwrap().set_modified(old).unwrap();
+        std::fs::File::open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
 
         let mut e = Engine::new();
         // 用测试专用 registry + 允许临时目录 home，避免触碰真实用户目录。
         let mut reg = Registry::default();
-        reg.rules.push(serde_json::from_value(json!({
-            "id": "e2e-cache",
-            "name": "测试缓存",
-            "risk": "safe",
-            "kind": "cache",
-            "regenerable": true,
-            "paths": [cache.to_string_lossy()],
-            "mode": "whole"
-        })).unwrap());
+        reg.rules.push(
+            serde_json::from_value(json!({
+                "id": "e2e-cache",
+                "name": "测试缓存",
+                "risk": "safe",
+                "kind": "cache",
+                "regenerable": true,
+                "paths": [cache.to_string_lossy()],
+                "mode": "whole"
+            }))
+            .unwrap(),
+        );
         e.registry = reg;
         // 关闭 recency 对根路径的影响已由 mtime 处理。
         let summary = e.do_scan(vec![]);

@@ -8,15 +8,14 @@ use tauri_plugin_window_state::StateFlags;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 单实例必须最先注册：第二个进程在初始化任何服务前就退出。
-    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
-        |app, args, _| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if args.iter().skip(1).any(|arg| arg == "--tray") {
                 system::window::show_panel(app, None);
             } else {
                 system::window::show_main(app);
             }
-        },
-    ));
+        }));
 
     let app = builder
         .on_window_event(system::handle_window_event)

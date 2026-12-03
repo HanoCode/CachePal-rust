@@ -47,6 +47,7 @@ export const CALL_MAP: Record<string, string> = {
   "999710733": "QuarantineService.Preview",
   "1038383156": "RuleStoreService.ListRemotePacks",
   "1055065578": "AiExplainService.ExplainItem",
+  "1633603771": "AiExplainService.AnalyzeSystem",
   "1059359206": "InstallerService.Reveal",
   "1060549709": "QuarantineService.Confirm",
   "1070195654": "WorkbenchService.ProjectsReport",

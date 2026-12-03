@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// 删除风险等级。这是引擎中最重要的语义：唯一决定候选项是否默认勾选、仅提供、或结构性禁止。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Risk {
     /// 配置/凭据/正在使用的版本。永不作为候选项；UI 锁定。
+    #[default]
     Protected,
     /// 会话历史、本地模型、VM 镜像。提供但绝不默认勾选；24h 内修改额外保护。
     Sensitive,
@@ -55,6 +56,10 @@ impl Risk {
 
     pub fn weaker_than(self, other: Self) -> bool {
         self.rank() < other.rank()
+    }
+
+    pub fn allows_command(self) -> bool {
+        !matches!(self, Self::Protected | Self::Unknown | Self::MeasureOnly)
     }
 }
 
@@ -178,6 +183,60 @@ pub struct Rule {
     pub affects_login_state: bool,
     #[serde(default)]
     pub post_clean_hint: String,
+    #[serde(default)]
+    pub default_selected: Option<bool>,
+    #[serde(default)]
+    pub hook: String,
+    #[serde(default)]
+    pub discover_roots: Vec<String>,
+    #[serde(default)]
+    pub discover_marker: String,
+    #[serde(default)]
+    pub discover_subdir: String,
+    #[serde(default)]
+    pub discover_depth: i64,
+}
+
+impl Default for Rule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            risk: Risk::Safe,
+            regenerable: false,
+            platforms: vec![],
+            kind: Kind::Other,
+            legacy_data_type: String::new(),
+            impact: String::new(),
+            apps: vec![],
+            min_mb: 0,
+            category: String::new(),
+            vendor: String::new(),
+            mode: None,
+            paths: vec![],
+            exclude: vec![],
+            command: vec![],
+            guide: vec![],
+            needs_opt_in: false,
+            min_age_days: 0,
+            cohort_with: vec![],
+            no_path_delete: false,
+            impact_warning: String::new(),
+            impact_confirm_required: false,
+            rebuild_cost: String::new(),
+            rebuild_cost_note: String::new(),
+            requires_network: false,
+            shared: false,
+            affects_login_state: false,
+            post_clean_hint: String::new(),
+            default_selected: None,
+            hook: String::new(),
+            discover_roots: vec![],
+            discover_marker: String::new(),
+            discover_subdir: String::new(),
+            discover_depth: 0,
+        }
+    }
 }
 
 impl Rule {
@@ -197,7 +256,14 @@ impl Rule {
     }
 
     pub fn is_discovered(&self) -> bool {
-        self.paths.is_empty() && !self.is_command_based()
+        !self.discover_roots.is_empty()
+            || !self.discover_marker.is_empty()
+            || !self.discover_subdir.is_empty()
+    }
+
+    pub fn selected_by_default(&self) -> bool {
+        self.default_selected
+            .unwrap_or_else(|| self.risk.default_selected())
     }
 
     /// 规则是否适用于当前平台。Go 用 runtime.GOOS（darwin），Rust 用 std::env::consts::OS（macos），
@@ -279,10 +345,11 @@ impl Registry {
             if !rule.paths.is_empty() && !rule.is_command_based() && rule.mode.is_none() {
                 rule.mode = Some(PathMode::Contents);
             }
-            if rule.kind == Kind::Other && !rule.legacy_data_type.is_empty() {
-                if let Some(k) = Kind::parse_legacy(&rule.legacy_data_type) {
-                    rule.kind = k;
-                }
+            if rule.kind == Kind::Other
+                && !rule.legacy_data_type.is_empty()
+                && let Some(k) = Kind::parse_legacy(&rule.legacy_data_type)
+            {
+                rule.kind = k;
             }
         }
         Ok(reg)
@@ -298,27 +365,246 @@ impl Registry {
 
     /// 按 ID 合并外来规则包，但绝不降级内置风险；外来只能持平或加强。
     pub fn merge_from(&mut self, other: &Registry) {
+        let _ = self.merge_into(other, MergeOptions::default());
+    }
+
+    pub fn merge_into(&mut self, other: &Registry, options: MergeOptions) -> Vec<MergeWarning> {
+        let mut warnings = Vec::new();
+        let mut positions = self
+            .rules
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.id.clone(), i))
+            .collect::<std::collections::HashMap<_, _>>();
         for incoming in &other.rules {
-            if let Some(existing) = self.rules.iter_mut().find(|r| r.id == incoming.id) {
-                if incoming.risk.weaker_than(existing.risk) {
-                    continue; // 拒绝降级
+            if let Some(&index) = positions.get(&incoming.id) {
+                if !options.allow_override {
+                    continue;
                 }
-                *existing = incoming.clone();
+                let existing = &self.rules[index];
+                if incoming.risk.weaker_than(existing.risk)
+                    || incoming.risk == existing.risk && incoming.risk != existing.risk
+                {
+                    warnings.push(MergeWarning::risk_downgrade(
+                        &incoming.id,
+                        existing.risk,
+                        incoming.risk,
+                    ));
+                    continue;
+                }
+                if existing.no_path_delete && !incoming.no_path_delete {
+                    warnings.push(MergeWarning {
+                        rule_id: incoming.id.clone(),
+                        message: format!(
+                            "规则 {} 试图取消系统级禁删约束，已忽略该覆盖",
+                            incoming.id
+                        ),
+                    });
+                    continue;
+                }
+                let mut replacement = incoming.clone();
+                replacement.no_path_delete |= existing.no_path_delete;
+                self.rules[index] = replacement;
             } else {
+                positions.insert(incoming.id.clone(), self.rules.len());
                 self.rules.push(incoming.clone());
             }
         }
-        self.merge_protected(&other.protected);
-        self.merge_protected(&other.protected_paths);
+        self.merge_unique(&other.protected, false);
+        self.merge_unique(&other.protected_paths, true);
+        self.merge_generic(&other.generic);
+        if other.version > 0 {
+            self.version = other.version;
+        }
+        if other.large_scan.file_min_mb > 0
+            || other.large_scan.dir_min_mb > 0
+            || !other.large_scan.dir_roots.is_empty()
+        {
+            self.large_scan = other.large_scan.clone();
+        }
+        warnings
     }
 
-    fn merge_protected(&mut self, paths: &[String]) {
+    fn merge_unique(&mut self, paths: &[String], protected_paths: bool) {
+        let target = if protected_paths {
+            &mut self.protected_paths
+        } else {
+            &mut self.protected
+        };
+        let mut seen = target
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
         for p in paths {
-            if !self.protected.iter().any(|x| x == p) {
-                self.protected.push(p.clone());
+            if seen.insert(p.clone()) {
+                target.push(p.clone());
             }
         }
     }
+
+    fn merge_generic(&mut self, roots: &[GenericCacheRoot]) {
+        let mut seen = self
+            .generic
+            .iter()
+            .map(|g| g.root.clone())
+            .collect::<std::collections::HashSet<_>>();
+        for root in roots {
+            if seen.insert(root.root.clone()) {
+                self.generic.push(root.clone());
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        if self.version < 1 {
+            errors.push(ValidationError::registry("version", "must be >= 1"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for rule in &self.rules {
+            if rule.id.trim().is_empty() {
+                errors.push(ValidationError::rule("", "id", "is required"));
+            } else if !seen.insert(rule.id.clone()) {
+                errors.push(ValidationError::rule(&rule.id, "id", "is duplicated"));
+            }
+            if rule.name.trim().is_empty() {
+                errors.push(ValidationError::rule(&rule.id, "name", "is required"));
+            }
+            let has_paths = !rule.paths.is_empty();
+            let has_command = rule.is_command_based();
+            let discovered = rule.is_discovered();
+            if !has_paths && !has_command && !discovered {
+                errors.push(ValidationError::rule(
+                    &rule.id,
+                    "paths/command",
+                    "at least one is required",
+                ));
+            }
+            if discovered {
+                if rule.discover_roots.is_empty()
+                    || rule.discover_marker.trim().is_empty()
+                    || rule.discover_subdir.trim().is_empty()
+                {
+                    errors.push(ValidationError::rule(
+                        &rule.id,
+                        "discover",
+                        "requires discover_roots, discover_marker and discover_subdir",
+                    ));
+                }
+                if has_paths || has_command {
+                    errors.push(ValidationError::rule(
+                        &rule.id,
+                        "discover",
+                        "cannot be combined with paths or command",
+                    ));
+                }
+            }
+            if (has_paths || discovered) && !has_command && rule.mode.is_none() {
+                errors.push(ValidationError::rule(
+                    &rule.id,
+                    "mode",
+                    "is required for path-based rules",
+                ));
+            }
+            if has_command && !rule.risk.allows_command() {
+                errors.push(ValidationError::rule(
+                    &rule.id,
+                    "command",
+                    &format!("{:?}-risk rules cannot run commands", rule.risk),
+                ));
+            }
+            for arg in rule.command.iter().chain(rule.guide.iter()) {
+                if !safe_argv(arg) {
+                    errors.push(ValidationError::rule(
+                        &rule.id,
+                        "command",
+                        &format!("element {arg:?} contains shell metacharacters"),
+                    ));
+                }
+            }
+            if rule.no_path_delete && (rule.risk != Risk::MeasureOnly || rule.guide.is_empty()) {
+                errors.push(ValidationError::rule(
+                    &rule.id,
+                    "no_path_delete",
+                    "requires measure_only risk and a non-empty guide",
+                ));
+            }
+            if rule.min_mb < 0 || rule.min_age_days < 0 {
+                errors.push(ValidationError::rule(
+                    &rule.id,
+                    "threshold",
+                    "must be non-negative",
+                ));
+            }
+        }
+        errors
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationError {
+    pub rule_id: String,
+    pub field: String,
+    pub message: String,
+}
+impl ValidationError {
+    fn registry(field: &str, message: &str) -> Self {
+        Self {
+            rule_id: String::new(),
+            field: field.into(),
+            message: message.into(),
+        }
+    }
+    fn rule(id: &str, field: &str, message: &str) -> Self {
+        Self {
+            rule_id: id.into(),
+            field: field.into(),
+            message: message.into(),
+        }
+    }
+}
+impl std::fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.rule_id.is_empty() {
+            write!(f, "registry: {} {}", self.field, self.message)
+        } else {
+            write!(
+                f,
+                "rule {:?}: {} {}",
+                self.rule_id, self.field, self.message
+            )
+        }
+    }
+}
+impl std::error::Error for ValidationError {}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MergeOptions {
+    pub allow_override: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeWarning {
+    pub rule_id: String,
+    pub message: String,
+}
+impl MergeWarning {
+    fn risk_downgrade(id: &str, old: Risk, new: Risk) -> Self {
+        Self {
+            rule_id: id.into(),
+            message: format!("规则 {id} 试图把风险从 {old:?} 降级为 {new:?}，已忽略该覆盖"),
+        }
+    }
+}
+impl std::fmt::Display for MergeWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+fn safe_argv(value: &str) -> bool {
+    !value.is_empty()
+        && !value
+            .chars()
+            .any(|c| ";&|`$()<>\\\"' *[]{}!#\n\r".contains(c))
 }
 
 pub type CoreParseResult<T> = Result<T, String>;
@@ -383,7 +669,16 @@ pub fn builtin_registry() -> Registry {
 /// 从任意 TOML 文件加载规则（自定义规则 / 规则包）。
 pub fn load_registry_file(path: &Path) -> CoreParseResult<Registry> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    Registry::normalize(&data)
+    let reg = Registry::normalize(&data)?;
+    let errors = reg.validate();
+    if !errors.is_empty() {
+        return Err(errors
+            .into_iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join("; "));
+    }
+    Ok(reg)
 }
 
 #[cfg(test)]
@@ -429,7 +724,7 @@ mod tests {
         assert_eq!(reg.rules[0].risk, Risk::Sensitive);
     }
 
-    fn empty_rule() -> Rule {
+    pub(crate) fn empty_rule() -> Rule {
         Rule {
             id: String::new(),
             name: String::new(),
@@ -460,6 +755,12 @@ mod tests {
             shared: false,
             affects_login_state: false,
             post_clean_hint: String::new(),
+            default_selected: None,
+            hook: String::new(),
+            discover_roots: vec![],
+            discover_marker: String::new(),
+            discover_subdir: String::new(),
+            discover_depth: 0,
         }
     }
 }

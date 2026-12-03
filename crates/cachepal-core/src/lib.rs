@@ -2,12 +2,52 @@
 //! 与 Go 版 internal/core 对齐：rule / safety / scan / clean / trash。
 //! 原则：core 不写 cfg(target_os)，平台差异收敛到 trash 与 services 层。
 
+pub mod aiagent;
+pub mod aicost;
+pub mod space;
+pub mod attribution;
+pub mod aimodels;
+pub mod appcatalog;
+pub mod archive;
 pub mod clean;
+pub mod contextmenu;
+pub mod customcleanup;
+pub mod dirindex;
+pub mod diskusage;
 pub mod diskanalysis;
+pub mod extras;
+pub mod elevate;
+pub mod executil;
+pub mod openpath;
+pub mod explain;
+pub mod fda;
+pub mod gate;
+pub mod gitstate;
+pub mod guard;
+pub mod identity;
+pub mod projects;
+pub mod quarantine;
+pub mod refcheck;
+pub mod regresidue;
 pub mod rule;
+pub mod sessions;
+pub mod sessionsync;
+pub mod skills;
+pub mod rulelint;
+pub mod rulestore;
+pub mod rulestats;
 pub mod safety;
 pub mod scan;
+pub mod sysmaint_optimization;
+pub mod sysmaint_privacy;
+pub mod sysmaint_process;
+pub mod sysmaint_startup;
+pub mod sysmaint_refresh;
+pub mod sysmaint_slim;
+pub mod sysmaint_uninstall;
+pub mod sysstatus;
 pub mod trash;
+pub mod update;
 
 use std::fmt;
 
@@ -61,7 +101,10 @@ mod tests {
 
     #[test]
     fn risk_axis_is_distinct_from_kind_axis() {
-        assert_eq!(regenerability_for(rule::Risk::Safe), Regenerability::Regenerable);
+        assert_eq!(
+            regenerability_for(rule::Risk::Safe),
+            Regenerability::Regenerable
+        );
         assert_eq!(
             regenerability_for(rule::Risk::Sensitive),
             Regenerability::Redownload

@@ -35,12 +35,13 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 pub fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
     match window.label() {
         MAIN_LABEL => {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if !is_exiting() && prefs::close_action(window.app_handle()) == "tray" {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    log::info!("main_window_hidden reason=close_requested");
-                }
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && !is_exiting()
+                && prefs::close_action(window.app_handle()) == "tray"
+            {
+                api.prevent_close();
+                let _ = window.hide();
+                log::info!("main_window_hidden reason=close_requested");
             }
         }
         TRAY_LABEL => {

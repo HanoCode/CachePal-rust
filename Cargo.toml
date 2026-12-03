@@ -4,6 +4,7 @@ members = [
   "crates/cachepal-core",
   "crates/cachepal-services",
   "crates/cachepal-ai",
+  "crates/cachepal-cli",
 ]
 resolver = "2"
 

@@ -1381,6 +1381,23 @@ const en: Record<string, string> = {
   "将打开应用内的更新入口。": "The app's built-in updater will open.",
   "更新将由系统包管理器或应用商店完成。": "The update will be handled by the package manager or app store.",
 
+  // AI 助手对话弹窗
+  "AI 助手": "AI assistant",
+  "CachePal AI 助手": "CachePal AI assistant",
+  "选择常见问题或描述你的需求": "Pick a common question or describe your issue",
+  "常见问题": "Common questions",
+  "AI 分析基于系统真实数据，提供个性化建议": "AI analysis uses real system data to give tailored advice",
+  "有什么想一起理清楚的？": "What would you like to figure out?",
+  "描述你的问题，或从下方常见问题开始": "Describe your issue or start with a common question below",
+  "描述你的问题，按 Enter 发送": "Describe your issue, press Enter to send",
+  "描述你的问题": "Describe your issue",
+  "Enter 发送 · Shift+Enter 换行": "Enter to send · Shift+Enter for a new line",
+  "发送": "Send",
+  "已保存": "Saved",
+  "查看完整建议": "View all suggestions",
+  "前往查看": "View",
+  "立即应用": "Apply now",
+
 };
 
 /** 按语言取文案：英文缺失回退中文，中文缺失回退键本身。{占位} 由 params 替换。 */

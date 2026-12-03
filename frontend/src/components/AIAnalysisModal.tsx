@@ -1,4 +1,4 @@
-import { X, ExternalLink, Check, AlertTriangle, Info } from "lucide-react";
+import { ExternalLink, Check, AlertTriangle, Info } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
 import { useT } from "@/lib/i18n";
@@ -29,29 +29,8 @@ export function AIAnalysisModal({ open, onClose, result, onApplySuggestion }: AI
   };
 
   const handleApplySuggestion = (suggestion: SystemSuggestion) => {
-    if (onApplySuggestion) {
-      onApplySuggestion(suggestion);
-    }
-    
-    // 根据action类型处理
-    switch (suggestion.action) {
-      case "navigate_to":
-        window.dispatchEvent(new CustomEvent("navigate", { 
-          detail: { target: suggestion.target }
-        }));
-        break;
-      case "run_scan":
-        window.dispatchEvent(new CustomEvent("scan", { 
-          detail: { type: suggestion.target }
-        }));
-        break;
-      case "apply_optimization":
-        window.dispatchEvent(new CustomEvent("apply-optimization", { 
-          detail: { id: suggestion.target }
-        }));
-        break;
-    }
-    
+    // 统一走上层传入的真实导航/扫描回调；不再 dispatch 无人监听的 CustomEvent。
+    onApplySuggestion?.(suggestion);
     onClose();
   };
 
@@ -61,11 +40,11 @@ export function AIAnalysisModal({ open, onClose, result, onApplySuggestion }: AI
       onClose={onClose} 
       label={t("AI 分析结果")}
       width={640}
-      closeOnBackdropClick={true}
+      dismissible={true}
     >
       <div className="flex flex-col gap-5">
         {/* 头部 */}
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between pr-6">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent">
               <Check size={20} />
@@ -77,14 +56,6 @@ export function AIAnalysisModal({ open, onClose, result, onApplySuggestion }: AI
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="focus-ring interactive rounded-lg p-2 text-text-muted hover:bg-surface-2 hover:text-text"
-            aria-label={t("关闭")}
-          >
-            <X size={18} />
-          </button>
         </div>
 
         {/* 分析摘要 */}

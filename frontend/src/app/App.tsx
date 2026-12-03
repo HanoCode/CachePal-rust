@@ -102,6 +102,7 @@ const CleanWorkbenchView = lazy(() => import("@/views/CleanWorkbenchView").then(
 const DiskAnalysisView = lazy(() => import("@/views/DiskAnalysisView").then((m) => ({ default: m.DiskAnalysisView })));
 const ProjectsView = lazy(() => import("@/views/ProjectsView").then((m) => ({ default: m.ProjectsView })));
 import { Modal } from "@/components/Modal";
+import { AIChatButton } from "@/components/AIChatButton";
 const SystemMaintenanceView = lazy(() => import("@/views/SystemMaintenanceView").then((m) => ({ default: m.SystemMaintenanceView })));
 const SystemOptimizationView = lazy(() => import("@/views/SystemOptimizationView").then((m) => ({ default: m.SystemOptimizationView })));
 const AiUsageView = lazy(() => import("@/views/AiUsageView").then((m) => ({ default: m.AiUsageView })));
@@ -584,6 +585,7 @@ function TopBar({
   onOpenWebsite,
   onOpenGuide,
   updateAvailable,
+  onSuggestionAction,
 }: {
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -593,6 +595,7 @@ function TopBar({
   onOpenWebsite: () => void;
   onOpenGuide: () => void;
   updateAvailable: boolean;
+  onSuggestionAction: (action: string, target: string) => void;
 }) {
   const t = useT();
   return (
@@ -606,6 +609,7 @@ function TopBar({
       </div>
       {/* 占位，把右侧按钮推到最右 */}
       <div className="flex-1" />
+      <AIChatButton onSuggestionAction={onSuggestionAction} />
       <Hint content={t("访问官网")}><button
         type="button"
         onClick={onOpenWebsite}
@@ -1143,6 +1147,33 @@ export function App() {
           onOpenWebsite={() => openExternal(OFFICIAL_SITE_URL)}
           onOpenGuide={() => setGuideOpen(true)}
           updateAvailable={updateAvailable}
+          onSuggestionAction={(action, target) => {
+            if (action === "run_scan") {
+              setView({ name: "dashboard" });
+              void startScan();
+              return;
+            }
+            if (action === "navigate_to") {
+              const viewByName: Record<string, View> = {
+                dashboard: { name: "dashboard" },
+                startup: { name: "startup" },
+                process: { name: "process" },
+                privacy: { name: "privacy" },
+                largefiles: { name: "largefiles" },
+                disk: { name: "disk" },
+                uninstall: { name: "uninstall" },
+                history: { name: "history" },
+                optimization: { name: "optimization" },
+                maintenance: { name: "maintenance" },
+                aihub: { name: "aihub" },
+              };
+              setView(viewByName[target] ?? { name: "dashboard" });
+              return;
+            }
+            if (action === "apply_optimization") {
+              setView({ name: "optimization" });
+            }
+          }}
         />
 
         <PageShell

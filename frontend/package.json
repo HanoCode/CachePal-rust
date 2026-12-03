@@ -13,6 +13,7 @@
     "@radix-ui/react-tooltip": "1.4.1",
     "@tanstack/react-virtual": "^3.14.29",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",

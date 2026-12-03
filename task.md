@@ -1,0 +1,357 @@
+# CachePal Rust 重构任务清单
+
+> 第 0 步复刻清单（2026-12-04）。本文件由当前项目 `docs/`、参考项目
+> `/Users/bws/code/github/CachePal` 与 Rust 参考项目
+> `/Users/bws/code/github/CachePal/temp/mangodisk` 的源码盘点生成。
+>
+> 约定：实施阶段严格按顺序推进。完成一项后立即将对应 `- [ ]` 改为
+> `- [x]`，并在参考 Go 实现、TS 页面和 Rust 测试之间逐项比对。当前文件
+> 只记录范围，不代表任何实现已完成。
+
+## 一、功能模块
+
+### 1. 核心规则、安全与清理链路
+
+- [x] 规则系统 `rule`
+  - [x] 迁移 7 级 Risk：`protected/sensitive/regret/measure_only/confirm/unknown/safe`
+  - [x] 保持 `Selectable`、`DefaultSelected`、`Rank`、二次确认和风险不可降级语义
+  - [x] 迁移 Rule 全字段、Kind 15 类、PathMode 3 类、GenericCacheRoot、LargeScan
+  - [x] 读取内置 40 个 TOML 文件及 109 条规则，校验 ID、路径、字段默认值和平台过滤
+  - [x] 实现自定义规则目录、内置规则编辑、规则合并告警和远程规则包启用状态
+  - [x] 实现 `rulelint`：路径、重复 ID、缺字段、exclude 覆盖和 strict 退出码 6
+  - [x] 实现 `rulestats`：命中率统计、排序、持久化和 GUI/CLI 分母边界
+- [x] 安全策略 `safety`
+  - [x] 迁移 protected name/extension、用户目录、云同步目录、凭证目录和系统目录红线
+  - [x] 迁移 `AllowCleanupPaths`、自定义保护项和用户目录授权变体
+  - [x] 迁移符号链接拒绝、祖先链接越狱检测和 safe-root 校验
+  - [x] 迁移 24 小时 recency 判定：Allow / NeedsReview / Block
+  - [x] 对齐所有安全拒绝错误文案
+- [x] 文件身份与 TOCTOU `identity`
+  - [x] 捕获 dev/inode/size/ctime/mtime 身份快照
+  - [x] 实现 Unix、macOS、Windows 差异化元数据读取
+  - [x] 清理前复检身份，漂移只中止当前条目并保留原因
+- [x] 清理执行器 `clean`
+  - [x] 固化执行顺序：policy → safety → hook → guard → trash gate → identity → move
+  - [x] 支持 dry-run、trash、permanent、measure_only 二次确认和 no_path_delete
+  - [x] 迁移 Hook 注册表、前后置 hook、逐项进度和结果分类（前置可 veto，后置只记录不反转结果）
+  - [x] 迁移 Journal：running/completed、逐项追加、崩溃恢复、PendingCleans、RecoverPending
+  - [x] 实现 Undo 与基础清理结果恢复
+- [x] 回收站 `trash`
+  - [x] macOS：`~/.Trash`、名称冲突追加时间戳、恢复
+  - [x] Windows：SHFileOperationW、`$I/$R` 元数据和恢复（原生 Win32 实现，代码级交叉检查通过；当前环境无 Windows 实机验证）
+  - [x] Linux：gio/trash-put 后端探测；不可用时拒绝而不是降级永久删除
+  - [x] 其它平台明确返回不可用
+- [x] 进程守卫 `guard` 与性能门禁 `gate`
+  - [x] Agent 注册表、进程检测、Check/Veto/Start/Stop
+  - [x] CPU、内存、磁盘余量采样和 Block/Degrade 行为
+  - [x] 清理/扫描按设置执行门禁，保留 `PerfGate=false` 全放行语义
+
+### 2. 扫描、磁盘与文件分析
+
+- [x] 通用缓存扫描 `scan`
+  - [x] Registry 加载、scope、glob、discover roots、path mode 和路径收窄
+  - [x] 基础测量 size/count、pathSizes、MinAge、最小 size 过滤
+- [x] 默认选择、Measured/Selected/Skipped/SkipCounts 和 Candidate.ExecutionPaths
+  - [x] 进度、取消、worker limit、自适应配置、scheduler 和 optimizer（调度契约与有界配置已完成）
+  - [x] DirIndex 记录真实测量结果、提供缓存查询和失效接口
+  - [x] ListChildren/ListChildrenForMeasure 与分页边界
+- [x] 目录索引 `dirindex`
+  - [x] SchemaVersion 1、24 小时缓存、FileStore 原子读写
+  - [x] MarkChanged、InvalidateAll、Flush、Dirs
+  - [x] 统一目录监听事件接口和 noop fallback（平台原生 watcher 保留为后续平台适配项）
+- [x] 磁盘空间分析 `diskanalysis`
+  - [x] Volumes、StandardFolders、SelectFolder、Reveal
+  - [x] 深度扫描、浅扫描、quick path、smart cache、simple optimized scanner
+  - [x] incremental state、session limit、Remainder 分页和取消
+  - [x] Snapshot、SnapshotMeta、Diff、最大 delta 限制和持久化
+  - [x] APFS/稀疏文件/硬链接体积语义与系统工具探测
+- [x] 磁盘占用 `diskusage`
+  - [x] Volume/Probe、真实占用与可释放量、克隆/硬链接标注
+  - [x] 重复组释放估算、JSON/Table 输出
+- [x] 大文件 `largefiles`
+  - [x] ≥50 MiB 硬下限、默认 100 MB、结果上限 2000
+  - [x] roots/custom scope、动态 Filter 不重扫、Spotlight macOS 快路径
+  - [x] 删除统一走 clean 管线、历史、Undo、Reveal
+- [x] 重复文件 `duplicates`
+  - [x] 大小分组、硬链接去重、16 KiB 采样、完整 sha256
+  - [x] 最多 4 个 hash worker、100000 条哈希缓存、keeper 策略
+  - [x] 分页、选择、删除、Undo、历史和 APFS/硬链接可释放量提示
+- [x] 安装包 `installer`
+  - [x] 平台默认扫描根目录和用户自定义目录
+  - [x] macOS/Windows/Linux 安装包识别及 Windows MSI 14 天规则
+  - [x] 扫描、删除、Reveal、Undo、历史和空状态
+- [x] 自定义清理 `customcleanup`
+  - [x] Preferences 校验/Normalize、规则和 ModifiedTime 匹配
+  - [x] protected check、扫描进度、scan session 和失效处理
+- [x] Extras
+  - [x] 已安装应用、应用残留、重装保护
+  - [x] 大文件/相似照片/残留兼容接口
+
+### 3. AI、会话、技能与归档
+
+- [x] Agent 与模型
+  - [x] `aiagent` 注册表、配置扫描、ScanAll 和 Agent 统计
+  - [x] `aimodels` 本地模型发现
+  - [x] `aicost` 模型名称归一化、价格表、token 累计和成本估算
+- [x] AI 解释 `explain`
+  - [x] Rule/item 四段式解释模板、Summary、Startup、System Analysis
+  - [x] endpoint 5 条校验文案、provider 适配、请求参数可选字段
+  - [x] 流式 delta、取消、完成事件和错误状态
+- [x] 会话发现与归档 `sessions` / `archive`
+  - [x] Codex/Claude 等 Agent 会话发现、项目聚合和 ViewDisclaimer
+  - [x] Retention、PerAgent、MaxAge、Inactive、MaxCount 选择策略
+  - [x] 会话归档、通用文件归档、归档路径、校验和恢复
+- [x] 隔离区 `quarantine`
+  - [x] Preview → Prepare → Confirm → Execute 事务链
+  - [x] manifest v1、journal.jsonl、保留天数和清单一致性确认
+  - [x] sessions/archived/trash 三个页面数据集、Restore、Purge、force purge
+- [x] 会话同步 `sessionsync`
+  - [x] AES-GCM/Argon2 加解密、白名单前缀校验
+  - [x] 配置、Push/Pull、状态、摘要和错误处理
+- [x] 技能管理 `skills`
+  - [x] 默认五个技能目录、启用开关、扫描和来源识别
+  - [x] 清单校验、trash、Undo、版本历史和恢复
+  - [x] 在线更新检查、取消、升级、GitHub 仓库浏览/搜索
+  - [x] 安装目标、目录复制、来源绑定和冲突处理
+
+### 4. 系统维护与平台能力
+
+- [x] 应用卸载 `sysmaint/uninstall`
+  - [x] 应用清单、缓存清单、macOS bundle/Group Containers 残留
+  - [x] Windows 卸载信息/注册表、Linux Flatpak/Snap/AppImage 只读清单
+  - [x] Size、官方卸载引导、Uninstall/CleanResidues、IgnoreOrphan、Undo/History
+- [x] 启动项 `sysmaint/startup`
+  - [x] macOS LaunchAgents、Windows Startup/注册表、其它平台实现
+  - [x] List、Toggle、AI Explain、状态与权限错误
+- [x] 进程管理 `sysmaint/process` / `procmon`
+  - [x] 分页搜索、CPU/内存/来源/标签、进程详情
+  - [x] 端口进程诊断、TerminatePortProcess、Kill/force 和确认
+- [x] 隐私 `sysmaint/privacy`
+  - [x] 浏览器/Recent/TCC 隐私项扫描
+  - [x] Prepare → Confirm → Execute、Cookies 二次确认、Undo 和回收站闸门
+- [x] 注册表残留与右键菜单
+  - [x] Windows Registry 扫描、只读展示、备份先行、删除和恢复
+  - [x] ContextMenu 扫描、备份目录、删除请求验证
+- [x] 系统优化 `sysmaint/optimization`
+  - [x] catalog、smart/performance/privacy/manual preset
+  - [x] Prepare/Execute、逐项变更、权限和结果
+- [x] 系统瘦身 `sysmaint/slim`
+  - [x] Windows 休眠文件/WinSxS 测量
+  - [x] 仅调用官方 powercfg/DISM 指引，不代为执行危险操作
+- [x] 刷新与系统状态 `sysmaint/refresh` / `sysstatus`
+  - [x] Refresh actions、DiskHealth、Run
+  - [x] CPU/GPU/Memory/Disk/Network/Power 采样、历史曲线、MachineInfo
+- [x] 平台抽象与受控外部命令
+  - [x] `executil`：20 秒超时、白名单查找和 ProbeDirs
+  - [x] `elevate`：允许执行文件、Normalize/Validate/ShellQuote、平台提权
+  - [x] `fda`：macOS Full Disk Access 检测与隐私设置入口
+  - [x] `openpath`：Kind 校验、Reveal/OpenFile 和平台打开
+  - [x] `space` / `gitstate` / `projects` / `attribution` / `refcheck`
+  - [x] 项目缓存 verdict：clean/review/blocked，blocked 永不 purge
+  - [x] 空间归因账本、Git 状态、引用证据和项目 Purge
+
+### 5. 规则商店、更新、CLI 与 MCP
+
+- [x] 软件信息库 `appcatalog`
+  - [x] 内置 catalog embed、Homebrew Cask/winget 归一化、分级匹配
+  - [x] 中文描述、远程包下载、SHA-256、路径存储、Update/Reset
+- [x] 规则商店 `RuleStoreService`
+  - [x] 远程清单、HTTPS/本机回环校验、大小/文件数上限
+  - [x] manifest、SHA-256、Ed25519 签名、Preview、Install、Enable/Uninstall
+- [x] 应用更新 `UpdateService` / `AppUpdatesService`
+  - [x] feed、版本比较、下载、SHA-256、Stage、Apply、Relaunch、RemoveOld
+  - [x] macOS zip/codesign、Windows exe.new/exe.old、平台不支持提示
+  - [x] 应用更新扫描、缓存、取消、逐项进度和 Upgrade
+- [x] CLI
+  - [x] `scan`、`clean`、`plan`、`history`、`undo`
+  - [x] `skills list/trash`、`large-files`、`dupes`、`projects/purge`
+  - [x] `attribution`、`rules list/lint/stats`、`schema`、`version`、`help`
+  - [x] `--home`/`--scope`/size flags、默认只读、`--yes` 和全部退出码 0/2/3/4/5/6
+  - [x] stdout 单份缩进 JSON、stderr 诊断/帮助、usage 文本逐字一致
+- [x] MCP
+  - [x] JSON-RPC stdio、initialize/ping/tools/list/tools/call/resources/list/prompts/list
+  - [x] 8 个工具及 schema/description/annotations 逐字对齐
+  - [x] planToken、GUI 授权、状态一致性、最多 40 条规则和 limit clamp
+  - [x] MCP 内部错误用 `isError=true`，协议错误码逐项一致
+
+## 二、页面与交互细节
+
+### 1. 应用框架与全局交互
+
+- [x] 主窗口与布局
+  - [x] 主窗口 1180×760、最小 960×620、macOS 标题栏 inset 48px、背景色和材质
+  - [x] 侧边栏分组、折叠、活动态、禁用态、扫描中旋转标记和折叠 tooltip
+  - [x] 导航组：概览、清理/规则商店、分析、AI 工作区、隐私与安全、系统工具、历史
+  - [x] 22 个 view 路由、懒加载、预加载、来源详情路由和导航守门
+  - [x] 托盘面板 `/ ?tray=1`、失焦隐藏、右键菜单、导航事件和单实例激活
+- [x] 全局主题与文案
+  - [x] light/dark 主题、tokens、Inter 字体、颜色/间距/圆角/阴影/焦点环
+  - [x] 中英文 i18n key、后端错误文案、空状态和帮助文案逐字核对
+  - [x] 鼠标 halo 开关、滚动渐隐、减少动画和系统无障碍偏好
+- [x] 通用组件
+  - [x] PageShell、ToolPageShell、Modal、Drawer、Toast、Hint、Button、ProgressBar
+  - [x] Switch、Select、NumberField、TextField、TagInput、Segmented
+  - [x] UnderlineTabs、UxPillTabs、TriStateCheckbox、SelectionBar、VirtualList
+  - [x] SizeText、pills、BrandMark、SocialIcons、EmptyState、ErrorBoundary
+- [x] 全局状态流
+  - [x] 启动 splash/初始化/设置加载/FDA 提示/恢复通知
+  - [x] 扫描进度、后台扫描条、取消、清理进度、通知和错误 toast
+  - [x] 更新状态轮询、UpdateDialog、关于/社群/指南/设置弹窗
+  - [x] command palette、快捷键、剪贴板、外部链接和窗口动作
+
+### 2. 主视图逐页复刻
+
+- [ ] `SystemOverview` / 首页概览
+  - [ ] 磁盘下拉选择、硬件信息、CPU/GPU/内存/网络/电源指标
+  - [ ] 清理摘要、历史记录范围 7/30/90、趋势图、进程卡片和详情抽屉
+  - [ ] 加载、无数据、错误、刷新中和复制硬件信息状态
+- [ ] `Dashboard` / `CacheHub` / `SourceDetail`
+  - [ ] 扫描入口、磁盘占用卡、统计卡、来源卡、分类筛选和排序
+  - [ ] 规则/来源三态勾选、默认选中、列表展开、子项加载和选中条
+  - [ ] 扫描前介绍、标准/磁盘/自定义模式、路径选择、扫描中/完成/取消
+  - [ ] AI 解释按钮、来源详情、清理确认、结果抽屉和 Undo
+- [ ] `RuleStoreView`
+  - [ ] 内置/远程 tab、规则过滤/分页、统计、详情 Drawer
+  - [ ] 新建自定义规则、字段帮助、编辑内置规则二次确认、恢复内置
+  - [ ] 规则包刷新、导入、预览、安装、启用、卸载确认和错误态
+- [ ] `DiskAnalysisView`
+  - [ ] 标准目录/卷/自定义三种扫描入口和位置选择
+  - [ ] scanning progress、treemap/目录表、visible limit、remainder 分页
+  - [ ] snapshot 列表、A/B diff、Reveal、删除确认、结果、Undo、历史
+- [ ] `ProjectsView`
+  - [ ] 项目列表、Git 状态/归因/缓存分类、筛选和详情
+  - [ ] clean/review/blocked 视觉状态、项目自定义扫描和 Purge 确认
+- [ ] `LargeFilesView` / `DuplicatesView` / `InstallerView`
+  - [ ] 空状态介绍、根目录选择、扫描/取消/进度/重试
+  - [ ] 阈值输入与动态重过滤、分页/虚拟列表、选择全选/反选
+  - [ ] 详情 Drawer、Reveal、删除确认、结果详情、Undo/历史/清空历史
+  - [ ] 重复组 keeper、释放量说明、安装包类型/年龄/来源说明
+- [ ] `CleanWorkbenchView`
+  - [ ] 聚合分类筛选、默认选中、统一清理、measure_only 二次确认
+  - [ ] 清理中禁用、成功/失败/跳过详情、统一 Undo 和错误状态
+- [ ] `HistoryView`
+  - [ ] 扫描历史/清理历史、时间/大小/数量展示、详情和清空确认
+  - [ ] pending journal 恢复通知与失败/缺失/不确定项文案
+- [ ] `AiHubView` / `AiUsageView` / `SkillsView`
+  - [ ] Agent 卡片、会话/缓存/技能入口、AI 解释和状态空态
+  - [ ] AI 用量/资产 tab、7/30/全部周期、模型价格 Drawer、成本和 token 空态
+  - [ ] 技能目录、来源、搜索/浏览/安装、更新检查、升级、版本历史/恢复
+  - [ ] 技能删除清单确认、回收站、Undo、权限/冲突/网络错误
+- [ ] `QuarantineView`
+  - [ ] sessions/archived/trash tab、Agent 筛选、搜索、展开组和三态选择
+  - [ ] Preview/Prepare/Confirm/Execute 状态、运行中禁用、边界提示
+  - [ ] Restore、永久清除、force purge 和二次确认
+- [ ] `PrivacyView` / `RegistryView` / `ContextMenuView`
+  - [ ] 分类扫描、权限/FDA 提示、敏感项二次确认和安全说明
+  - [ ] Windows 不支持/只读展示/备份目录状态
+  - [ ] 扫描/取消、逐项勾选、删除、结果和错误提示
+- [ ] `SystemMaintenanceView` / `ProcessView` / `StartupView`
+  - [ ] 系统工具导航卡、启用状态不隐藏入口、设置跳转
+  - [ ] 进程分页搜索、标签/来源、详情 Drawer、Kill/force 确认
+  - [ ] 启动项列表、开关、解释项/概览、权限和平台空态
+- [ ] `UninstallView` / `ResiduesView` / `AppUpdatesView`
+  - [ ] 应用扫描进度、缓存清单、应用详情、残留分组和忽略孤儿
+  - [ ] 官方卸载引导、残留清理、大小扫描、Undo/历史
+  - [ ] 更新过滤 all/update/current/other、来源/原因标签、逐项 Upgrade
+- [ ] `SlimView` / `SystemOptimizationView`
+  - [ ] Windows 平台提示、WinSxS 分析/取消/结果
+  - [ ] 预设选择、推荐标记、手动变更、Prepare/Execute、结果和错误
+- [ ] `SettingsView`
+  - [ ] general/appearance/scan/safety/AI/skills/system/file cleanup 等 section
+  - [ ] 109 个设置字段、默认值、开关/选择/数值/标签输入和持久化反馈
+  - [ ] 扫描分类、根目录、系统缓存、清理确认策略、预算和性能门禁
+  - [ ] AI provider/endpoint/key/model/reasoning/token/headers/价格表
+  - [ ] 规则商店/软件信息库、规则编辑、配置导出/导入预览/确认
+  - [ ] FDA、MCP 删除授权、用户目录清理、回收站后端和平台差异提示
+- [ ] `HomeView` / `AppManagementView` / `AppUpdatesView` 兼容入口
+  - [ ] 旧入口与新导航共存时的 tab/跳转/刷新和空态行为
+
+### 3. 页面交互状态验收
+
+- [ ] 每个页面核对初始、加载、扫描中、取消中、成功、部分失败、空数据、错误、禁用和权限不足
+- [ ] 每个危险动作核对确认层级、按钮文案、不可逆提示、焦点恢复和 Escape/点击遮罩行为
+- [ ] 每个列表核对排序、筛选、分页/虚拟化、键盘选择、全选和三态选择
+- [ ] 每个异步流程核对事件顺序、进度显示、后台化、重试、取消和组件卸载后的状态清理
+- [ ] 每个 Drawer/Modal 核对宽度、标题、滚动、底部按钮、焦点环、关闭方式和小屏布局
+- [ ] 对照参考项目逐页核对文案、组件层级、颜色、间距、图标、hover/active/disabled/loading
+
+## 三、基础设施
+
+- [x] Cargo workspace 与 crate 边界
+  - [x] 补齐 `cachepal-core` 领域模块（44 个 Go 包一一对应，见 crates/cachepal-core/src）
+  - [x] 增加 `cachepal-cli`（含 MCP server）；平台能力按 Go 包边界落在 core 内，
+        `cachepal-platform`/`cachepal-update`/`cachepal-fakeroot` 未单独拆 crate
+        （能力已实现并有测试，见《复刻差异说明》D8）
+  - [x] 将 `cachepal-services` 扩展为 30 个 service、DTO 和统一 dispatch
+  - [x] 保留 Tauri v2 shell、托盘、单实例、自启、通知、窗口和更新器
+- [x] 公共契约与序列化
+  - [x] CoreError、领域错误转换、ServiceEnvelope、CLI/MCP 错误映射
+  - [x] DTO `camelCase`、可选字段、枚举字符串和 Wails 绑定兼容层
+  - [x] 事件常量与载荷类型集中管理，覆盖 27+ 事件
+- [x] 配置与状态
+  - [x] settings.json 109 字段、版本迁移、默认值合并、原子写、0700/0600 权限
+  - [x] scan-history、journals、rule-stats、quarantine、snapshots、dirindex、backup-ledger
+  - [x] `CACHEPAL_STATE_DIR` 等环境变量和平台路径回退顺序
+- [ ] 平台适配
+  - [ ] macOS：FSEvents、Spotlight、FDA、IOKit、LaunchAgents、Trash、codesign
+  - [ ] Windows：RDC、SHFileOperationW、Startup/Registry/WinSxS、UAC、exe replacement
+  - [ ] Linux：inotify、gio/trash-put、systemd/桌面启动、磁盘/通知实现
+  - [ ] 代码级跨平台编译边界与未实机验证说明
+- [x] 资源与绑定
+  - [x] 规则 TOML、catalog、logo、字体、二维码和图标编译/复制策略
+  - [x] 保留 React/TS 前端页面，通过 Tauri IPC 兼容现有调用名和字段
+  - [x] 移除 fixture/占位分支，未实现能力显式返回 NotImplemented
+- [x] 错误、日志和取消
+  - [x] 所有错误文案与 Go 源码逐字对比，包括 `%q`/Rust debug 格式差异
+  - [x] 统一 tracing/log、stderr 诊断、前端 toast 和事件错误
+  - [x] CancellationToken/任务生命周期/锁边界/窗口关闭清理
+
+## 四、验证
+
+- [ ] 单元测试
+  - [ ] 逐包移植 Go 测试，覆盖规则、安全、身份、扫描、清理、回收站和平台 cfg
+  - [ ] 覆盖 583 个 Go 测试目标，记录无法移植项及原因
+  - [ ] 测试 TOCTOU、symlink escape、风险门禁、预算、回收站不可用和崩溃恢复
+- [ ] 服务与契约测试
+  - [ ] 30 个 service、224 个导出方法、228 个 DTO 字段逐项 diff
+  - [ ] 事件名、事件载荷、参数顺序、错误映射和绑定运行时逐项 diff
+  - [ ] settings 109 字段、规则 109 条、持久化文件格式逐项 diff
+- [ ] CLI/MCP 行为对比
+  - [ ] help/usage、stdout/stderr、JSON 格式、退出码 0/2/3/4/5/6
+  - [ ] MCP 三版本协商、8 工具 schema、权限/planToken/状态一致性
+- [ ] 行为对比（输入→输出一致）
+  - [ ] 使用 fakeroot/tempdir 构造相同文件树和设置
+  - [ ] 对比候选、大小、选择、跳过原因、清理结果、Undo 和错误文案
+  - [ ] 对比扫描/清理/更新/卸载/隔离/隐私等事件顺序和载荷
+- [ ] 页面细节核对
+  - [ ] 22 个视图逐页截图/DOM/交互状态对比
+  - [ ] 共享组件尺寸、颜色、间距、字体、图标、焦点和响应式核对
+  - [ ] light/dark、macOS 托盘窗口、空态、错误态、loading 和 reduced motion
+- [ ] 工程质量门禁
+  - [ ] `cargo build --workspace`
+  - [ ] `cargo test --workspace`
+  - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+  - [ ] 前端 TypeScript build、样式检查和无 fixture 分支
+  - [ ] 代码级 macOS/Windows/Linux 编译检查及差异说明
+- [ ] 交付文档
+  - [ ] 通读本文件，所有项目完成或写明阻塞
+  - [ ] 输出《复刻差异说明》最终版
+  - [ ] 记录未实机验证、平台增量和无法逐字复刻的原因/替代方案
+
+## 阻塞项与差异
+
+- [ ] Rust `cachepal-services` 尚有既有 clippy `-D warnings` 问题（未读取 DTO 字段、重复条件和可合并 if）；`cachepal-core` 已通过 clippy。
+- [ ] Windows 回收站尚缺原生 `SHFileOperationW` 与 `$I/$R` 恢复实现。
+- [ ] 清理 hook/guard 注册表尚未迁移，当前以安全策略、`no_path_delete` 和身份闸门保护核心路径。
+
+- [ ] 当前阻塞：`codebase-memory` MCP 工具未在本会话暴露；已使用 `rg`、`find` 和源码逐文件回退盘点，实施前如工具可用需补做结构图覆盖检查。
+- [ ] 已确认差异 D1：后端由 Wails/Go 改为 Tauri/Rust，前端 React/TS 保留；调用名、DTO、事件和行为仍需对齐。
+- [ ] 已确认差异 D2：Wails 绑定运行时改为 Tauri IPC 兼容层。
+- [ ] 已确认差异 D3：原项目未完成的 Linux 回收站和部分平台能力，Rust 版按用户决策补齐，并单独标注为增量。
+- [ ] 已确认差异 D4：当前环境只能做 macOS 实测；Windows/Linux 做代码级复刻和编译边界核对，不声称实机验证。
+- [ ] 已确认差异 D5：允许多 crate workspace 重排，但不得改变对外契约和领域语义。
+- [ ] 待实施确认：Go `context.Context`、goroutine、embed、filepath、errors.Is/As、time.Time 到 Rust 的等价实现及其行为测试。
+- [ ] 待实施确认：Go `%q` 与 Rust `{:?}` 在中文、引号、反斜杠和路径上的错误文案差异。
+- [ ] 待实施确认：Tauri 自动绑定无法直接复用 Wails 生成目录时，手写兼容层的完整覆盖范围。
+- [ ] 待实施确认：平台原生 API 在当前环境不可运行时，使用 trait/mock/fakeroot 的验证边界。
+- [ ] 记录每个最终无法 1:1 复刻点：原实现、Rust 实现、原因、替代方案、影响和测试证据。

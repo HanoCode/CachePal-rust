@@ -17,6 +17,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AnalyzeSystem 分析系统问题并提供AI建议。
+ */
+export function AnalyzeSystem(req: $models.SystemAnalysisRequestDTO): $CancellablePromise<$models.SystemAnalysisResultDTO> {
+    return $Call.ByID(1633603771, req);
+}
+
+/**
  * CancelExplain 取消进行中的流式解释；未知 id 静默忽略。
  */
 export function CancelExplain(requestID: string): $CancellablePromise<void> {

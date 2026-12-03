@@ -9,6 +9,9 @@ use std::time::{Instant, UNIX_EPOCH};
 
 pub const VISIBLE_ENTRY_LIMIT: usize = 500;
 pub const REMAINDER_PAGE_SIZE: usize = 200;
+mod extra;
+pub use extra::*;
+
 pub const SNAPSHOT_DIRS_LIMIT: usize = 200_000;
 pub const DIFF_MAX_DELTAS: usize = 500;
 
@@ -20,6 +23,8 @@ pub struct Coverage {
     pub read_errors: i64,
     #[serde(default)]
     pub link_or_mount: i64,
+    #[serde(default, rename = "quickPath")]
+    pub quick_path: bool,
 }
 
 impl Coverage {
@@ -130,9 +135,15 @@ pub struct ScanOptions {
 pub struct CancelToken(pub Arc<AtomicBool>);
 
 impl CancelToken {
-    pub fn new() -> Self { Self(Arc::new(AtomicBool::new(false))) }
-    pub fn cancel(&self) { self.0.store(true, Ordering::SeqCst); }
-    pub fn is_cancelled(&self) -> bool { self.0.load(Ordering::SeqCst) }
+    pub fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(false)))
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
 }
 
 use std::sync::Arc;
@@ -142,6 +153,7 @@ struct Agg {
     files: i64,
     node: DirNode,
 }
+type ProgressCallback = Box<dyn Fn(&Progress) + Send>;
 
 struct Walker {
     root_dev: u64,
@@ -153,7 +165,7 @@ struct Walker {
     last_emit: Option<Instant>,
     started: Instant,
     root_entries: Vec<Entry>,
-    emit: Option<Box<dyn Fn(&Progress) + Send>>,
+    emit: Option<ProgressCallback>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,18 +177,21 @@ pub struct Progress {
     pub finished: bool,
 }
 
-fn allocated(meta: &std::fs::Metadata) -> u64 {
+pub(crate) fn allocated(meta: &std::fs::Metadata) -> u64 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let blocks = meta.blocks();
-        if blocks > 0 { return blocks.saturating_mul(512); }
+        if blocks > 0 {
+            return blocks.saturating_mul(512);
+        }
     }
     meta.len()
 }
 
-fn modified_ms(meta: &std::fs::Metadata) -> i64 {
-    meta.modified().ok()
+pub(crate) fn modified_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
         .unwrap_or(0)
@@ -188,7 +203,9 @@ fn identity(meta: &std::fs::Metadata) -> (u64, u64) {
     (meta.dev(), meta.ino())
 }
 #[cfg(not(unix))]
-fn identity(meta: &std::fs::Metadata) -> (u64, u64) { (0, meta.len()) }
+fn identity(meta: &std::fs::Metadata) -> (u64, u64) {
+    (0, meta.len())
+}
 
 #[cfg(unix)]
 fn device(meta: &std::fs::Metadata) -> u64 {
@@ -196,12 +213,20 @@ fn device(meta: &std::fs::Metadata) -> u64 {
     meta.dev()
 }
 #[cfg(not(unix))]
-fn device(_: &std::fs::Metadata) -> u64 { 0 }
+fn device(_: &std::fs::Metadata) -> u64 {
+    0
+}
 
 impl Walker {
     fn progress(&mut self, path: &Path, start: Instant, finished: bool) {
         let now = Instant::now();
-        if !finished && self.last_emit.is_some_and(|t| now.duration_since(t).as_millis() < 100) { return; }
+        if !finished
+            && self
+                .last_emit
+                .is_some_and(|t| now.duration_since(t).as_millis() < 100)
+        {
+            return;
+        }
         self.last_emit = Some(now);
         if let Some(emit) = &self.emit {
             emit(&Progress {
@@ -214,33 +239,65 @@ impl Walker {
         }
     }
 
-    fn walk(&mut self, dir: &Path, depth: usize, records: &mut Vec<DirRecord>) -> std::io::Result<Agg> {
-        let name = dir.file_name().map(|s| s.to_string_lossy().into_owned())
+    fn walk(
+        &mut self,
+        dir: &Path,
+        depth: usize,
+        records: &mut Vec<DirRecord>,
+    ) -> std::io::Result<Agg> {
+        let name = dir
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| dir.to_string_lossy().into_owned());
         let mut agg = Agg {
-            bytes: 0, files: 0,
-            node: DirNode { name, path: dir.to_string_lossy().into_owned(), bytes: 0, file_count: 0, children: Vec::new() },
+            bytes: 0,
+            files: 0,
+            node: DirNode {
+                name,
+                path: dir.to_string_lossy().into_owned(),
+                bytes: 0,
+                file_count: 0,
+                children: Vec::new(),
+            },
         };
         let record_index = records.len();
         if record_index < SNAPSHOT_DIRS_LIMIT {
-            records.push(DirRecord { path: agg.node.path.clone(), bytes: 0, file_count: 0 });
+            records.push(DirRecord {
+                path: agg.node.path.clone(),
+                bytes: 0,
+                file_count: 0,
+            });
         }
         let rd = match std::fs::read_dir(dir) {
             Ok(rd) => rd,
             Err(e) => {
                 self.skip(&e);
-                if let Some(r) = records.get_mut(record_index) { r.bytes = agg.bytes; r.file_count = agg.files; }
+                if let Some(r) = records.get_mut(record_index) {
+                    r.bytes = agg.bytes;
+                    r.file_count = agg.files;
+                }
                 return Ok(agg);
             }
         };
-        let mut children: Vec<_> = match rd.collect() { Ok(v) => v, Err(e) => { self.skip(&e); Vec::new() } };
+        let mut children: Vec<_> = match rd.collect() {
+            Ok(v) => v,
+            Err(e) => {
+                self.skip(&e);
+                Vec::new()
+            }
+        };
         children.sort_by_key(|e| e.file_name());
         for entry in children {
-            if self.cancel.is_cancelled() { break; }
+            if self.cancel.is_cancelled() {
+                break;
+            }
             let path = entry.path();
             let meta = match std::fs::symlink_metadata(&path) {
                 Ok(m) => m,
-                Err(e) => { self.skip(&e); continue; }
+                Err(e) => {
+                    self.skip(&e);
+                    continue;
+                }
             };
             if meta.file_type().is_symlink() {
                 self.coverage.link_or_mount += 1;
@@ -251,28 +308,46 @@ impl Walker {
                 self.coverage.link_or_mount += 1;
                 continue;
             }
-            let child = if is_dir { self.walk(&path, depth + 1, records)? } else {
+            let child = if is_dir {
+                self.walk(&path, depth + 1, records)?
+            } else {
                 let id = identity(&meta);
-                if id != (0, 0) && !self.links.insert(id) { continue; }
+                if id != (0, 0) && !self.links.insert(id) {
+                    continue;
+                }
                 let bytes = allocated(&meta) as i64;
                 self.files_checked += 1;
                 self.bytes_scanned += bytes;
                 self.progress(&path, self.started, false);
                 Agg {
-                    bytes, files: 1,
+                    bytes,
+                    files: 1,
                     node: DirNode {
-                        name: path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                        path: path.to_string_lossy().into_owned(), bytes, file_count: 1, children: Vec::new(),
+                        name: path
+                            .file_name()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        path: path.to_string_lossy().into_owned(),
+                        bytes,
+                        file_count: 1,
+                        children: Vec::new(),
                     },
                 }
             };
             agg.bytes += child.bytes;
             agg.files += child.files;
-            if depth == 0 {
+            // The public top-level projection lists files and directories that
+            // have measurable content. Empty directories are not entries; the
+            // hierarchy/dir records retain their structural information.
+            if depth == 0 && child.files > 0 {
                 self.root_entries.push(Entry {
-                    name: child.node.name.clone(), path: child.node.path.clone(),
-                    bytes: child.bytes, file_count: child.files, is_dir,
-                    modified_at: modified_ms(&meta), logical_size: meta.len() as i64,
+                    name: child.node.name.clone(),
+                    path: child.node.path.clone(),
+                    bytes: child.bytes,
+                    file_count: child.files,
+                    is_dir,
+                    modified_at: modified_ms(&meta),
+                    logical_size: meta.len() as i64,
                 });
             }
             if depth < 6 && agg.node.children.len() < 64 {
@@ -290,42 +365,63 @@ impl Walker {
     }
 
     fn skip(&mut self, error: &std::io::Error) {
-        if error.kind() == std::io::ErrorKind::PermissionDenied { self.coverage.permission_denied += 1; }
-        else { self.coverage.read_errors += 1; }
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            self.coverage.permission_denied += 1;
+        } else {
+            self.coverage.read_errors += 1;
+        }
     }
 }
 
-pub fn scan(root: &Path, options: &ScanOptions, cancel: &CancelToken,
-    emit: Option<Box<dyn Fn(&Progress) + Send>>) -> std::io::Result<ScanResult> {
+pub fn scan(
+    root: &Path,
+    _options: &ScanOptions,
+    cancel: &CancelToken,
+    emit: Option<ProgressCallback>,
+) -> std::io::Result<ScanResult> {
     let start = Instant::now();
     let root = std::fs::canonicalize(root)?;
     let meta = std::fs::symlink_metadata(&root)?;
     if !meta.is_dir() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "分析目标不是目录"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "分析目标不是目录",
+        ));
     }
     let mut walker = Walker {
-        root_dev: device(&meta), cancel: cancel.clone(), coverage: Coverage::default(),
-        links: HashSet::new(), files_checked: 0, bytes_scanned: 0, last_emit: None, emit,
-        started: start, root_entries: Vec::new(),
+        root_dev: device(&meta),
+        cancel: cancel.clone(),
+        coverage: Coverage::default(),
+        links: HashSet::new(),
+        files_checked: 0,
+        bytes_scanned: 0,
+        last_emit: None,
+        emit,
+        started: start,
+        root_entries: Vec::new(),
     };
     let mut records = Vec::new();
-    let root_agg = if options.shallow {
-        // 逐层模式：根的直接子目录也完整测量，确保各条目体积准确。
-        walker.walk(&root, 0, &mut records)?
-    } else {
-        walker.walk(&root, 0, &mut records)?
-    };
+    // The current portable implementation measures direct children fully in
+    // both modes. `shallow` changes the result contract at the service layer,
+    // while retaining accurate child sizes and coverage accounting here.
+    let root_agg = walker.walk(&root, 0, &mut records)?;
     walker.progress(&root, start, true);
     let mut entries = walker.root_entries;
     entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.path.cmp(&b.path)));
     let dirs_truncated = records.len() >= SNAPSHOT_DIRS_LIMIT;
     records.truncate(SNAPSHOT_DIRS_LIMIT);
     Ok(ScanResult {
-        scan_id: String::new(), root: root.to_string_lossy().into_owned(),
+        scan_id: String::new(),
+        root: root.to_string_lossy().into_owned(),
         scanned_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        total_bytes: root_agg.bytes, total_entry_count: root_agg.files,
-        skipped_count: walker.coverage.total(), coverage: walker.coverage,
-        entries, hierarchy: Some(root_agg.node), dirs: records, dirs_truncated,
+        total_bytes: root_agg.bytes,
+        total_entry_count: root_agg.files,
+        skipped_count: walker.coverage.total(),
+        coverage: walker.coverage,
+        entries,
+        hierarchy: Some(root_agg.node),
+        dirs: records,
+        dirs_truncated,
     })
 }
 
@@ -357,35 +453,62 @@ pub struct Diff {
 }
 
 pub fn diff_snapshots(a: &Snapshot, b: &Snapshot) -> Option<Diff> {
-    if a.schema_version != 1 || b.schema_version != 1 || a.root != b.root { return None; }
+    if a.schema_version != 1 || b.schema_version != 1 || a.root != b.root {
+        return None;
+    }
     let mut am: HashMap<&str, &DirRecord> = a.dirs.iter().map(|d| (d.path.as_str(), d)).collect();
     let mut bm: HashMap<&str, &DirRecord> = b.dirs.iter().map(|d| (d.path.as_str(), d)).collect();
     let mut keys: Vec<&str> = am.keys().chain(bm.keys()).copied().collect();
-    keys.sort_unstable(); keys.dedup();
+    keys.sort_unstable();
+    keys.dedup();
     let mut dirs = Vec::new();
     let (mut changed, mut added, mut removed) = (0, 0, 0);
     for path in keys {
-        if path == a.root { continue; }
-        let x = am.remove(path); let y = bm.remove(path);
-        if x.is_some_and(|x| x.bytes == y.map(|y| y.bytes).unwrap_or(-1) && x.file_count == y.map(|y| y.file_count).unwrap_or(-1)) { continue; }
+        if path == a.root {
+            continue;
+        }
+        let x = am.remove(path);
+        let y = bm.remove(path);
+        if x.is_some_and(|x| {
+            x.bytes == y.map(|y| y.bytes).unwrap_or(-1)
+                && x.file_count == y.map(|y| y.file_count).unwrap_or(-1)
+        }) {
+            continue;
+        }
         let delta = DirDelta {
             path: path.to_string(),
-            bytes_a: x.map(|v| v.bytes).unwrap_or(0), bytes_b: y.map(|v| v.bytes).unwrap_or(0),
+            bytes_a: x.map(|v| v.bytes).unwrap_or(0),
+            bytes_b: y.map(|v| v.bytes).unwrap_or(0),
             delta_bytes: y.map(|v| v.bytes).unwrap_or(0) - x.map(|v| v.bytes).unwrap_or(0),
-            files_a: x.map(|v| v.file_count).unwrap_or(0), files_b: y.map(|v| v.file_count).unwrap_or(0),
-            added: x.is_none(), removed: y.is_none(),
+            files_a: x.map(|v| v.file_count).unwrap_or(0),
+            files_b: y.map(|v| v.file_count).unwrap_or(0),
+            added: x.is_none(),
+            removed: y.is_none(),
         };
-        added += i64::from(delta.added); removed += i64::from(delta.removed); changed += i64::from(!delta.added && !delta.removed);
+        added += i64::from(delta.added);
+        removed += i64::from(delta.removed);
+        changed += i64::from(!delta.added && !delta.removed);
         dirs.push(delta);
     }
-    dirs.sort_by(|x, y| y.delta_bytes.abs().cmp(&x.delta_bytes.abs()).then(x.path.cmp(&y.path)));
+    dirs.sort_by(|x, y| {
+        y.delta_bytes
+            .abs()
+            .cmp(&x.delta_bytes.abs())
+            .then(x.path.cmp(&y.path))
+    });
     dirs.truncate(DIFF_MAX_DELTAS);
     Some(Diff {
-        root: b.root.clone(), scanned_at_a: a.scanned_at.clone(), scanned_at_b: b.scanned_at.clone(),
-        total_bytes_a: a.total_bytes, total_bytes_b: b.total_bytes,
+        root: b.root.clone(),
+        scanned_at_a: a.scanned_at.clone(),
+        scanned_at_b: b.scanned_at.clone(),
+        total_bytes_a: a.total_bytes,
+        total_bytes_b: b.total_bytes,
         total_delta_bytes: b.total_bytes - a.total_bytes,
-        changed_count: changed, added_count: added, removed_count: removed,
-        truncated: a.truncated || b.truncated, dirs,
+        changed_count: changed,
+        added_count: added,
+        removed_count: removed,
+        truncated: a.truncated || b.truncated,
+        dirs,
     })
 }
 
@@ -395,7 +518,15 @@ mod tests {
     use std::path::PathBuf;
 
     fn fixture() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("cp-disk-core-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+        let p = std::env::temp_dir().join(format!(
+            "cp-disk-core-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+            std::thread::current().name().unwrap_or("test")
+        ));
         std::fs::create_dir_all(p.join("a/b")).unwrap();
         std::fs::write(p.join("root.bin"), vec![3u8; 4096]).unwrap();
         std::fs::write(p.join("a/one.bin"), vec![4u8; 8192]).unwrap();
@@ -406,10 +537,14 @@ mod tests {
     #[test]
     fn scans_real_tree_and_counts_skipped_symlink() {
         let root = fixture();
-        #[cfg(unix)] std::os::unix::fs::symlink(root.join("root.bin"), root.join("link")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("root.bin"), root.join("link")).unwrap();
         let result = scan(&root, &ScanOptions::default(), &CancelToken::new(), None).unwrap();
         assert_eq!(result.entries.len(), 2);
-        assert_eq!(result.coverage.link_or_mount, if cfg!(unix) { 1 } else { 0 });
+        assert_eq!(
+            result.coverage.link_or_mount,
+            if cfg!(unix) { 1 } else { 0 }
+        );
         assert_eq!(result.dirs.len(), 3);
         assert!(result.total_bytes > 0);
         assert!(result.hierarchy.is_some());
@@ -448,5 +583,9 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    impl ScanResult { fn files_checked_if_any(&self) -> i64 { self.total_entry_count } }
+    impl ScanResult {
+        fn files_checked_if_any(&self) -> i64 {
+            self.total_entry_count
+        }
+    }
 }

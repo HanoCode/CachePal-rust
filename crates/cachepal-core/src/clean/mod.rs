@@ -65,6 +65,9 @@ pub fn gate(
     if candidate.no_path_delete {
         return Err("rule forbids path deletion (guide only)".into());
     }
+    if !candidate.command.is_empty() {
+        return Err("command-based cleanup is not available in the path executor".into());
+    }
     if !candidate.selectable {
         return Err(format!(
             "risk {} is structurally non-selectable",
@@ -83,10 +86,10 @@ pub fn gate(
     for p in candidate.execution_paths() {
         policy.check(&p)?;
         // TOCTOU：删除前再次确认路径身份未变（不存在则跳过，由执行层记录）。
-        if let Ok(meta) = std::fs::symlink_metadata(&p) {
-            if meta.file_type().is_symlink() {
-                return Err(format!("symlink refused: {}", p.display()));
-            }
+        if let Ok(meta) = std::fs::symlink_metadata(&p)
+            && meta.file_type().is_symlink()
+        {
+            return Err(format!("symlink refused: {}", p.display()));
         }
     }
     Ok(())
@@ -137,6 +140,21 @@ pub fn execute(
             continue;
         }
         let paths = c.execution_paths();
+        if let Err(reason) = crate::guard::pre_check(c, policy, &c.hook) {
+            out.push(CleanOutcome {
+                rule_id: c.rule_id.clone(),
+                action: Action::Delete,
+                dry_run: dry,
+                paths: vec![],
+                freed_bytes: 0,
+                moved: vec![],
+                skipped: vec![Skip {
+                    path: c.rule_id.clone(),
+                    reason,
+                }],
+            });
+            continue;
+        }
         let expected = c.size_bytes;
         if dry {
             out.push(CleanOutcome {
@@ -147,7 +165,10 @@ pub fn execute(
                     Action::Delete
                 },
                 dry_run: true,
-                paths: paths.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+                paths: paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
                 freed_bytes: expected,
                 moved: vec![],
                 skipped: vec![],
@@ -158,6 +179,38 @@ pub fn execute(
         let mut moved = Vec::new();
         let mut skipped = Vec::new();
         let mut freed = 0i64;
+        let mut verified_paths = Vec::new();
+        for (index, path) in paths.iter().enumerate() {
+            if let Some(expected) = c.identities.get(index).copied()
+                && let Err(reason) = crate::identity::verify(path, expected)
+            {
+                skipped.push(Skip {
+                    path: path.to_string_lossy().into_owned(),
+                    reason,
+                });
+                continue;
+            }
+            if let Err(reason) = policy.check_execution(path) {
+                skipped.push(Skip {
+                    path: path.to_string_lossy().into_owned(),
+                    reason,
+                });
+                continue;
+            }
+            verified_paths.push(path.clone());
+        }
+        if verified_paths.is_empty() && !paths.is_empty() {
+            out.push(CleanOutcome {
+                rule_id: c.rule_id.clone(),
+                action: Action::Delete,
+                dry_run: false,
+                paths: vec![],
+                freed_bytes: 0,
+                moved,
+                skipped,
+            });
+            continue;
+        }
         match method {
             Method::Trash => {
                 if !bin.available() {
@@ -175,7 +228,7 @@ pub fn execute(
                     });
                     continue;
                 }
-                match bin.move_paths(&paths) {
+                match bin.move_paths(&verified_paths) {
                     Ok(entries) => {
                         for e in &entries {
                             freed += e.size;
@@ -189,7 +242,7 @@ pub fn execute(
                 }
             }
             Method::Permanent => {
-                for p in &paths {
+                for p in &verified_paths {
                     let size = dir_size(p);
                     let result = if p.is_dir() {
                         std::fs::remove_dir_all(p)
@@ -206,6 +259,12 @@ pub fn execute(
                 }
             }
         }
+        let completed_paths: Vec<String> = verified_paths
+            .iter()
+            .filter(|p| !skipped.iter().any(|s| s.path == p.to_string_lossy()))
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        crate::guard::post_run(c, &completed_paths, &c.hook);
         out.push(CleanOutcome {
             rule_id: c.rule_id.clone(),
             action: if method == Method::Trash {
@@ -214,7 +273,10 @@ pub fn execute(
                 Action::Delete
             },
             dry_run: false,
-            paths: paths.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            paths: paths
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect(),
             freed_bytes: freed,
             moved,
             skipped,
@@ -254,6 +316,96 @@ pub struct Ledger {
     pub runs: HashMap<String, LedgerEntry>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalStatus {
+    Running,
+    Completed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub rule_id: String,
+    pub name: String,
+    pub paths: Vec<String>,
+    pub moved: Vec<Entry>,
+    pub error: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Journal {
+    pub version: u32,
+    pub task_id: String,
+    pub started_at: String,
+    pub method: Method,
+    pub status: JournalStatus,
+    pub entries: Vec<JournalEntry>,
+}
+
+impl Journal {
+    pub fn new(task_id: &str, method: Method, candidates: &[Candidate]) -> Self {
+        Self {
+            version: 1,
+            task_id: task_id.into(),
+            started_at: chrono::Utc::now().to_rfc3339(),
+            method,
+            status: JournalStatus::Running,
+            entries: candidates
+                .iter()
+                .map(|c| JournalEntry {
+                    rule_id: c.rule_id.clone(),
+                    name: c.name.clone(),
+                    paths: c
+                        .execution_paths()
+                        .iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect(),
+                    moved: vec![],
+                    error: false,
+                })
+                .collect(),
+        }
+    }
+    pub fn record_result(&mut self, index: usize, moved: Vec<Entry>, error: bool) {
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.moved = moved;
+            entry.error = error;
+        }
+    }
+    pub fn mark_completed(&mut self) {
+        self.status = JournalStatus::Completed;
+    }
+    pub fn moved_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().flat_map(|e| e.moved.iter())
+    }
+}
+
+pub fn save_journal(path: &Path, journal: &Journal) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(journal).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::rename(tmp, path).map_err(|e| e.to_string())
+}
+pub fn load_journal(path: &Path) -> Option<Journal> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .filter(|j: &Journal| j.version == 1)
+}
+pub fn discard_journal(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 impl Ledger {
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
@@ -267,8 +419,11 @@ impl Ledger {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            &tmp,
+            serde_json::to_string_pretty(self).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())
     }
 
@@ -301,11 +456,11 @@ pub fn task_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rule::Registry;
     use crate::rule::{Kind, Risk};
     use crate::safety::Policy;
     use crate::trash::Trash;
     use std::path::PathBuf;
-    use crate::rule::Registry;
 
     struct FakeTrash;
     impl Trash for FakeTrash {
@@ -343,6 +498,7 @@ mod tests {
             vendor: String::new(),
             paths: vec![file.to_string_lossy().into_owned()],
             execute_paths: vec![file.to_string_lossy().into_owned()],
+            execution_paths_authoritative: true,
             path_mode: crate::rule::PathMode::Whole,
             command: vec![],
             size_bytes: 4,
@@ -357,6 +513,8 @@ mod tests {
             guide: vec![],
             no_path_delete: false,
             min_age_days: 0,
+            identities: vec![],
+            hook: String::new(),
         };
         let policy = Policy::new(&tmp, &Registry::default(), false);
         let results = execute(

@@ -549,12 +549,16 @@ PathMode（3 种）：`contents`（只删子项保留根）、`whole`（删整�
 
 ---
 
-## 12. 待澄清问题（进入第二阶段前需确认）
+## 12. 已确认决策（2026-12-03）
 
-1. **前端范围**：本次“完整重构为 Rust”是否包含把 `frontend/src` 的 58,403 行 React/TS 界面也用 Rust 重写？当前 Rust 项目采用 Tauri，合理默认Backend=Rust、Frontend=React/TS 保留。
-2. **原项目未实现的分支**：Linux 回收站、部分平台 sysmaint 在原项目本就未完成；1:1 复刻应保持“同样未完成”，还是补齐？
-3. **平台验证范围**：当前环境 macOS；Windows/Linux 特有代码只能静态复刻，无法实机对比，是否接受“代码级 1:1 + 标注未实机验证”？
-4. **既有 Rust scaffolding**：是否允许在第二阶段重排 `crates/` 结构（不改行为）以对齐原项目 43 个 core 包？
+| 问题 | 用户决策 | 影响 |
+|---|---|---|
+| 前端范围 | **后端 Rust，前端保留** | React/TS 不重写；Tauri 承载；后端接口 1:1 |
+| 原项目未完成分支 | **补齐实现** | Linux 回收站等作为增量；属有意差异，记入《复刻差异说明》 |
+| 平台验证 | **代码级 1:1 + 标注** | Windows/Linux 不声称实机验证 |
+| crate 结构 | **允许重排** | 按 44 个 core 包建立 Rust 模块一一映射，不改对外行为 |
+
+架构设计见 [`docs/RUST-ARCHITECTURE.md`](./RUST-ARCHITECTURE.md)；差异清单见 [`docs/REPLICATION-DIFFS.md`](./REPLICATION-DIFFS.md)。
 
 ---
 

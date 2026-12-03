@@ -163,7 +163,11 @@ impl Policy {
         let deny_globs: Vec<String> = registry
             .deny_globs()
             .iter()
-            .map(|s| normalize(&expand_home(s, &home)).to_string_lossy().into_owned())
+            .map(|s| {
+                normalize(&expand_home(s, &home))
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
 
         Self {
@@ -200,15 +204,14 @@ impl Policy {
         if !allowed && PROTECTED_EXTENSIONS.contains(&ext.as_str()) {
             return (Verdict::Denied, format!("protected model file: {base}"));
         }
-        if let Some(mt) = mod_time {
-            if let Ok(age) = SystemTime::now().duration_since(mt) {
-                if age < RECENCY {
-                    return (
-                        Verdict::NeedsReview,
-                        "modified within the last 24h; possibly work in progress".into(),
-                    );
-                }
-            }
+        if let Some(mt) = mod_time
+            && let Ok(age) = SystemTime::now().duration_since(mt)
+            && age < RECENCY
+        {
+            return (
+                Verdict::NeedsReview,
+                "modified within the last 24h; possibly work in progress".into(),
+            );
         }
         (Verdict::Ok, String::new())
     }
@@ -223,7 +226,10 @@ impl Policy {
             return Err(format!("protected path: {s}"));
         }
         for prefix in &self.protected_paths {
-            if p == *prefix || p.starts_with(prefix) {
+            if p == *prefix || is_under_path(&p, prefix) {
+                if self.user_dir_prefixes.contains(prefix) && self.under_allowed_path(&p) {
+                    continue;
+                }
                 return Err(format!("protected subtree: {}", prefix.display()));
             }
         }
@@ -243,7 +249,11 @@ impl Policy {
         let root = normalize(root);
         let cand = normalize(candidate);
         if cand != root && !cand.starts_with(&root) {
-            return Err(format!("candidate {} outside root {}", cand.display(), root.display()));
+            return Err(format!(
+                "candidate {} outside root {}",
+                cand.display(),
+                root.display()
+            ));
         }
         let rel = cand.strip_prefix(&root).map_err(|e| e.to_string())?;
         let mut cur = root;
@@ -268,6 +278,70 @@ impl Policy {
         Ok(())
     }
 
+    /// Execution-time variant. It repeats the passive policy check and then
+    /// rejects symlinked ancestors below the configured home root.
+    pub fn check_execution(&self, path: &Path) -> Result<(), String> {
+        self.check(path)?;
+        let normalized = normalize(&expand_home_path(path, &self.root));
+        if normalized.starts_with(&self.root)
+            && self.symlink_jail_broken(&self.root, &normalized)?
+        {
+            return Err(format!(
+                "symlinked ancestor escapes root {}",
+                self.root.display()
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn check_all<'a, I>(&self, paths: I) -> Result<(), String>
+    where
+        I: IntoIterator<Item = &'a Path>,
+    {
+        for path in paths {
+            self.check(path)?;
+        }
+        Ok(())
+    }
+
+    pub fn redline_for(&self, path: &Path) -> Option<(RedlineCategory, PathBuf)> {
+        let p = normalize(&expand_home_path(path, &self.root));
+        self.protected_paths
+            .iter()
+            .find(|prefix| is_under_path(&p, prefix))
+            .map(|prefix| {
+                let lower = prefix.to_string_lossy().to_ascii_lowercase();
+                let category = if [
+                    "desktop",
+                    "documents",
+                    "downloads",
+                    "pictures",
+                    "music",
+                    "movies",
+                    "videos",
+                ]
+                .iter()
+                .any(|x| lower.ends_with(x))
+                {
+                    RedlineCategory::UserDir
+                } else if [
+                    "icloud",
+                    "dropbox",
+                    "onedrive",
+                    "google drive",
+                    "cloudstorage",
+                ]
+                .iter()
+                .any(|x| lower.contains(x))
+                {
+                    RedlineCategory::CloudDisk
+                } else {
+                    RedlineCategory::SystemTree
+                };
+                (category, prefix.clone())
+            })
+    }
+
     /// 用户目录红线（供 UI 展示）。
     pub fn user_dir_redlines(&self) -> Vec<PathBuf> {
         self.user_dir_prefixes.iter().cloned().collect()
@@ -288,18 +362,14 @@ pub fn default_redlines(home: &Path) -> Vec<RedlinePath> {
             "/sbin",
             "/opt/homebrew",
         ],
-        "windows" => &["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData"],
+        "windows" => &[
+            "C:\\Windows",
+            "C:\\Program Files",
+            "C:\\Program Files (x86)",
+            "C:\\ProgramData",
+        ],
         _ => &[
-            "/bin",
-            "/sbin",
-            "/usr",
-            "/lib",
-            "/lib64",
-            "/etc",
-            "/boot",
-            "/proc",
-            "/sys",
-            "/dev",
+            "/bin", "/sbin", "/usr", "/lib", "/lib64", "/etc", "/boot", "/proc", "/sys", "/dev",
             "/var/lib",
         ],
     };
@@ -326,7 +396,15 @@ pub fn default_redlines(home: &Path) -> Vec<RedlinePath> {
             category: RedlineCategory::CloudDisk,
         });
     }
-    for dir in ["Desktop", "Documents", "Pictures", "Music", "Movies", "Downloads", "Videos"] {
+    for dir in [
+        "Desktop",
+        "Documents",
+        "Pictures",
+        "Music",
+        "Movies",
+        "Downloads",
+        "Videos",
+    ] {
         out.push(RedlinePath {
             path: home.join(dir),
             category: RedlineCategory::UserDir,
@@ -369,7 +447,11 @@ fn expand_home_path(p: &Path, home: &Path) -> PathBuf {
 }
 
 fn is_under_any(path: &Path, prefixes: &[PathBuf]) -> bool {
-    prefixes.iter().any(|p| path == p || path.starts_with(p))
+    prefixes.iter().any(|p| path == p || is_under_path(path, p))
+}
+
+fn is_under_path(path: &Path, prefix: &Path) -> bool {
+    path.strip_prefix(prefix).is_ok()
 }
 
 fn path_is_symlink(path: &Path) -> bool {
@@ -448,20 +530,35 @@ mod tests {
     #[test]
     fn protected_paths_block_subtree() {
         let p = policy();
-        assert!(p.check(Path::new("/tmp/cachepal-test-home/.ssh/id_rsa")).is_err());
-        assert!(p.check(Path::new("/tmp/cachepal-test-home/Library/Mail/x")).is_err());
-        assert!(p.check(Path::new("/tmp/cachepal-test-home/Library/Caches/x")).is_ok());
+        assert!(
+            p.check(Path::new("/tmp/cachepal-test-home/.ssh/id_rsa"))
+                .is_err()
+        );
+        assert!(
+            p.check(Path::new("/tmp/cachepal-test-home/Library/Mail/x"))
+                .is_err()
+        );
+        assert!(
+            p.check(Path::new("/tmp/cachepal-test-home/Library/Caches/x"))
+                .is_ok()
+        );
     }
 
     #[test]
     fn user_dirs_are_redlines() {
         let p = policy();
-        assert!(p.check(Path::new("/tmp/cachepal-test-home/Downloads/a")).is_err());
+        assert!(
+            p.check(Path::new("/tmp/cachepal-test-home/Downloads/a"))
+                .is_err()
+        );
         let p2 = Policy::allow_user_dirs(
             Path::new("/tmp/cachepal-test-home"),
             &Registry::default(),
             false,
         );
-        assert!(p2.check(Path::new("/tmp/cachepal-test-home/Downloads/a")).is_ok());
+        assert!(
+            p2.check(Path::new("/tmp/cachepal-test-home/Downloads/a"))
+                .is_ok()
+        );
     }
 }

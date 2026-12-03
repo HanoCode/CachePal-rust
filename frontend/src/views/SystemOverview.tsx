@@ -29,7 +29,6 @@ import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { fetchHistory, fetchOverview, fetchProcesses, type ProcessInfo } from "@/services/api";
 import type { CleanRecord, OverviewDisk, OverviewSnapshot } from "@/services/types";
 import { Hint } from "@/components/Hint";
-import { AIChatButton } from "@/components/AIChatButton";
 
 const RECORD_RANGES = [7, 30, 90] as const;
 type RecordRange = (typeof RECORD_RANGES)[number];
@@ -134,10 +133,7 @@ export function SystemOverview({
 
   return (
     <div className="overview-page flex min-w-0 flex-1 flex-col p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-balance text-lg font-semibold">{t("概览")}</h1>
-        <AIChatButton />
-      </div>
+      <h1 className="mb-4 text-balance text-lg font-semibold">{t("概览")}</h1>
 
       {/* 设备状态 + 硬件信息 */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">

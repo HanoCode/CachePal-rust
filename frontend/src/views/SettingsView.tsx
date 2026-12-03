@@ -454,7 +454,7 @@ function SessionSyncCard() {
 
 export function SettingsView({ initialSection = "general" }: { initialSection?: string } = {}) {
   const scrollRef = useScrollFade<HTMLDivElement>();
-  const { settings, loaded, load, update, reset } = useSettingsStore();
+  const { settings, loaded, load, update, save, reset } = useSettingsStore();
   const t = useT();
   const [section, setSection] = useState(initialSection);
   // MCP 接入配置只读；进入该分区时加载一次，失败时显示明确提示而不是空白。
@@ -527,6 +527,15 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
     state: "idle",
     msg: "",
   });
+  const [aiSave, setAISave] = useState<{ state: "idle" | "saving" | "ok" | "fail"; msg: string }>({
+    state: "idle",
+    msg: "",
+  });
+  useEffect(() => {
+    if (aiSave.state !== "ok") return;
+    const timer = window.setTimeout(() => setAISave({ state: "idle", msg: "" }), 1500);
+    return () => window.clearTimeout(timer);
+  }, [aiSave.state]);
   useEffect(() => {
     if (!loaded) void load();
   }, [loaded, load]);
@@ -564,6 +573,22 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
   }
 
   const set = <K extends keyof Settings>(key: K) => (v: Settings[K]) => update(key, v);
+
+  // AI 设置区：自动保存仍逐字段触发，但状态与失败原因在区内可见。
+  const setAI = <K extends keyof Settings>(key: K) => (v: Settings[K]) => {
+    setAISave({ state: "saving", msg: "" });
+    void update(key, v).then(
+      () => setAISave({ state: "ok", msg: "" }),
+      (err) => setAISave({ state: "fail", msg: err instanceof Error ? err.message : t("保存失败") }),
+    );
+  };
+  const saveAI = () => {
+    setAISave({ state: "saving", msg: "" });
+    void save().then(
+      () => setAISave({ state: "ok", msg: "" }),
+      (err) => setAISave({ state: "fail", msg: err instanceof Error ? err.message : t("保存失败") }),
+    );
+  };
 
   // 在线更新软件信息库：下载后必须通过 SHA-256 校验才生效，失败保留原数据。
   const runCatalogUpdate = async () => {
@@ -1026,7 +1051,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                 <Row title="启用 AI 解释" description="使用 LLM 生成四要素解释（what/purpose/risk/keepImpact），仅供展示不作决策">
                   <Switch
                     checked={settings.aiExplain}
-                    onChange={set("aiExplain")}
+                    onChange={setAI("aiExplain")}
                     label="启用 AI 解释"
                   />
                 </Row>
@@ -1037,7 +1062,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                       <Select
                         label="提供商"
                         value={settings.aiProvider}
-                        onChange={set("aiProvider")}
+                        onChange={setAI("aiProvider")}
                         options={[
                           { value: "ollama", label: "Ollama (本地)" },
                           { value: "openai-compatible", label: "OpenAI 兼容端点" },
@@ -1049,7 +1074,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                       <TextField
                         label="Base URL"
                         value={settings.aiEndpoint}
-                        onChange={set("aiEndpoint")}
+                        onChange={setAI("aiEndpoint")}
                         placeholder="https://api.example.com/v1"
                       />
                     </Row>
@@ -1063,7 +1088,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                       <TextField
                         label="模型名称"
                         value={settings.aiModel}
-                        onChange={set("aiModel")}
+                        onChange={setAI("aiModel")}
                       />
                     </Row>
 
@@ -1072,8 +1097,8 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                         <TextField
                           label="API Key"
                           type={showAIKey ? "text" : "password"}
-                          value={settings.aiAPIKey}
-                          onChange={set("aiAPIKey")}
+                          value={settings.aiApiKey}
+                          onChange={setAI("aiApiKey")}
                           placeholder="输入 API Key"
                           className="w-56 pr-9"
                         />
@@ -1085,6 +1110,28 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                         >
                           {showAIKey ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                         </button>
+                      </div>
+                    </Row>
+
+                    <Row
+                      title="保存设置"
+                      description={aiSave.state === "fail" ? aiSave.msg : "修改会自动保存；也可手动保存并查看结果"}
+                    >
+                      <div className="flex items-center gap-2">
+                        {aiSave.state === "saving" && (
+                          <span className="text-xs text-text-muted">{t("保存中…")}</span>
+                        )}
+                        {aiSave.state === "ok" && (
+                          <span className="text-xs text-[var(--regenerable)]">{t("已保存")}</span>
+                        )}
+                        {aiSave.state === "fail" && (
+                          <span className="max-w-56 truncate text-xs text-destructive" role="status" title={aiSave.msg}>
+                            {aiSave.msg || t("保存失败")}
+                          </span>
+                        )}
+                        <Button variant="ghost" onClick={saveAI} disabled={aiSave.state === "saving"}>
+                          {t("保存")}
+                        </Button>
                       </div>
                     </Row>
 
@@ -1136,7 +1183,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           <Select
                             label="推理模式"
                             value={settings.aiReasoning}
-                            onChange={set("aiReasoning")}
+                            onChange={setAI("aiReasoning")}
                             options={[
                               { value: "default", label: "服务商默认" },
                               { value: "disabled", label: "关闭推理" },
@@ -1148,7 +1195,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           <AiStepper
                             label="温度"
                             value={settings.aiTemperature}
-                            onChange={set("aiTemperature")}
+                            onChange={setAI("aiTemperature")}
                             step={0.1}
                             min={0}
                             max={2}
@@ -1160,7 +1207,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           <AiStepper
                             label="Max Tokens"
                             value={settings.aiMaxTokens}
-                            onChange={set("aiMaxTokens")}
+                            onChange={setAI("aiMaxTokens")}
                             step={128}
                             min={1}
                             max={4096}
@@ -1172,7 +1219,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           <NumberField
                             label="超时时间"
                             value={settings.aiTimeoutMs}
-                            onChange={set("aiTimeoutMs")}
+                            onChange={setAI("aiTimeoutMs")}
                             min={1000}
                             max={60000}
                             unit="ms"
@@ -1183,7 +1230,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           <NumberField
                             label="批次大小"
                             value={settings.aiBatchSize}
-                            onChange={set("aiBatchSize")}
+                            onChange={setAI("aiBatchSize")}
                             min={1}
                             max={100}
                             unit="项"
@@ -1202,7 +1249,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                                   value={h.name}
                                   placeholder="X-Header"
                                   onChange={(e) =>
-                                    set("aiCustomHeaders")(
+                                    setAI("aiCustomHeaders")(
                                       settings.aiCustomHeaders.map((x, j) =>
                                         j === i ? { ...x, name: e.target.value } : x
                                       )
@@ -1215,7 +1262,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                                   value={h.value}
                                   placeholder="值或 {uuid}"
                                   onChange={(e) =>
-                                    set("aiCustomHeaders")(
+                                    setAI("aiCustomHeaders")(
                                       settings.aiCustomHeaders.map((x, j) =>
                                         j === i ? { ...x, value: e.target.value } : x
                                       )
@@ -1227,7 +1274,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                                   type="button"
                                   aria-label={`删除请求头 ${h.name || i + 1}`}
                                   onClick={() =>
-                                    set("aiCustomHeaders")(settings.aiCustomHeaders.filter((_, j) => j !== i))
+                                    setAI("aiCustomHeaders")(settings.aiCustomHeaders.filter((_, j) => j !== i))
                                   }
                                   className="focus-ring interactive flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:text-text"
                                 >
@@ -1238,7 +1285,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                             <button
                               type="button"
                               onClick={() =>
-                                set("aiCustomHeaders")([...settings.aiCustomHeaders, { name: "", value: "" }])
+                                setAI("aiCustomHeaders")([...settings.aiCustomHeaders, { name: "", value: "" }])
                               }
                               className="focus-ring interactive text-sm text-accent hover:underline"
                             >

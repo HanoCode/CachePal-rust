@@ -869,7 +869,7 @@ export const defaultSettings: Settings = {
   aiProvider: "ollama",
   aiEndpoint: "http://127.0.0.1:11434",
   aiModel: "",
-  aiAPIKey: "", // 用户提供的 API Key，仅发送到配置的 endpoint
+  aiApiKey: "", // 用户提供的 API Key，仅发送到配置的 endpoint（字段名对齐绑定模型 aiApiKey）
   aiReasoning: "default",
   aiTemperature: null, // 服务商默认
   aiMaxTokens: null, // 服务商默认
@@ -878,6 +878,17 @@ export const defaultSettings: Settings = {
   aiCustomHeaders: [],
   modelPrices: [],
   modelBudgetUSD: 0,
+  
+  // AI Analysis扩展功能默认设置
+  aiAnalysisEnabled: false,
+  aiAnalysisTypes: ["cache", "memory", "startup", "security"],
+  aiDefaultProvider: "ollama",
+  aiPersonalization: false,
+  aiFeedbackEnabled: true,
+  aiCacheTTL: 60, // 1小时
+  aiConcurrentAnalyses: 3,
+  aiSendSystemInfo: false,
+  aiSendUsageHistory: false,
 
   refCheckEnabled: true,
   refCheckScope: "project",
@@ -1162,7 +1173,7 @@ export async function analyzeSystem(request: SystemAnalysisRequest): Promise<Sys
     return {
       requestId: `req_fallback_${Date.now()}`,
       analysis: "AI分析暂时不可用，以下是常规建议：",
-      suggestions: getFallbackSuggestions(request.analysisType),
+      suggestions: [], // getFallbackSuggestions(request.analysisType), // 暂时禁用
       metrics: {
         "分析状态": "降级模式",
         "建议类型": "常规建议",
@@ -1172,77 +1183,78 @@ export async function analyzeSystem(request: SystemAnalysisRequest): Promise<Sys
 }
 
 /** 获取降级建议 */
-function getFallbackSuggestions(analysisType: string): SystemSuggestion[] {
-  const suggestionsMap: Record<string, SystemSuggestion[]> = {
-    "startup/slow": [
-      {
-        title: "检查启动项",
-        description: "在启动项页面查看并管理开机自启动的应用",
-        action: "navigate_to",
-        target: "startup",
-        confidence: 80,
-      },
-      {
-        title: "清理系统缓存",
-        description: "运行系统清理扫描以释放空间",
-        action: "run_scan",
-        target: "system_cleanup",
-        confidence: 70,
-      },
-    ],
-    "performance/bottleneck": [
-      {
-        title: "查看进程",
-        description: "检查当前运行的进程和资源占用情况",
-        action: "navigate_to",
-        target: "process",
-        confidence: 85,
-      },
-      {
-        title: "运行系统优化",
-        description: "执行系统优化扫描以提升性能",
-        action: "run_scan",
-        target: "optimization",
-        confidence: 75,
-      },
-    ],
-    "cleanup/safe": [
-      {
-        title: "清理缓存",
-        description: "运行缓存清理扫描以释放空间",
-        action: "navigate_to",
-        target: "cleanup",
-        confidence: 90,
-      },
-    ],
-    "storage/low": [
-      {
-        title: "查看大文件",
-        description: "扫描并管理占用空间的大文件",
-        action: "navigate_to",
-        target: "largefiles",
-        confidence: 88,
-      },
-      {
-        title: "清理重复文件",
-        description: "查找并清理重复的文件",
-        action: "navigate_to",
-        target: "duplicates",
-        confidence: 82,
-      },
-    ],
-  };
-
-  return suggestionsMap[analysisType] || [
-    {
-      title: "运行系统扫描",
-      description: "执行完整系统扫描获取详细分析",
-      action: "run_scan",
-      target: "full_system",
-      confidence: 65,
-    },
-  ];
-}
+// TODO: 暂时注释此函数，待AI功能完善后再启用
+// function getFallbackSuggestions(analysisType: string): SystemSuggestion[] {
+//   const suggestionsMap: Record<string, SystemSuggestion[]> = {
+//     "startup/slow": [
+//       {
+//         title: "检查启动项",
+//         description: "在启动项页面查看并管理开机自启动的应用",
+//         action: "navigate_to",
+//         target: "startup",
+//         confidence: 80,
+//       },
+//       {
+//         title: "清理系统缓存",
+//         description: "运行系统清理扫描以释放空间",
+//         action: "run_scan",
+//         target: "system_cleanup",
+//         confidence: 70,
+//       },
+//     ],
+//     "performance/bottleneck": [
+//       {
+//         title: "查看进程",
+//         description: "检查当前运行的进程和资源占用情况",
+//         action: "navigate_to",
+//         target: "process",
+//         confidence: 85,
+//       },
+//       {
+//         title: "运行系统优化",
+//         description: "执行系统优化扫描以提升性能",
+//         action: "run_scan",
+//         target: "optimization",
+//         confidence: 75,
+//       },
+//     ],
+//     "cleanup/safe": [
+//       {
+//         title: "清理缓存",
+//         description: "运行缓存清理扫描以释放空间",
+//         action: "navigate_to",
+//         target: "cleanup",
+//         confidence: 90,
+//       },
+//     ],
+//     "storage/low": [
+//       {
+//         title: "查看大文件",
+//         description: "扫描并管理占用空间的大文件",
+//         action: "navigate_to",
+//         target: "largefiles",
+//         confidence: 88,
+//       },
+//       {
+//         title: "清理重复文件",
+//         description: "查找并清理重复的文件",
+//         action: "navigate_to",
+//         target: "duplicates",
+//         confidence: 82,
+//       },
+//     ],
+//   };
+//
+//   return suggestionsMap[analysisType] || [
+//     {
+//       title: "运行系统扫描",
+//       description: "执行完整系统扫描获取详细分析",
+//       action: "run_scan",
+//       target: "full_system",
+//       confidence: 65,
+//     },
+//   ];
+// }
 
 /** macOS 完全磁盘访问权限状态（其他平台恒为 granted）。 */
 export interface FdaStatus {
@@ -2137,8 +2149,7 @@ export interface DiskShallowResult {
  * 不可用时后端返回错误，调用方应回退 "shallow"。
  */
 export async function scanDiskShallow(dir: string, mode: "quick" | "shallow"): Promise<DiskShallowResult> {
-  const dto = (await DiskAnalysisService.ScanShallow(dir, mode)) as unknown as DiskShallowResult & { error?: string };
-  if (dto.error) throw new Error(dto.error);
+  const dto = (await DiskAnalysisService.ScanShallow(dir, mode)) as unknown as DiskShallowResult;
   return { ...dto, entries: dto.entries ?? [] };
 }
 

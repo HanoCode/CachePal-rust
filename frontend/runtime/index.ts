@@ -2,13 +2,16 @@
  * @wailsio/runtime 兼容层。
  *
  * 原 CachePal 前端直接使用 Wails3 生成的绑定。这里保留同一套调用签名，
- * 把底层传输换成 Tauri：数字调用号 → service_call → Rust；Rust 未实现的
- * 方法回退到只读 fixture，保证基础框架阶段所有页面可交互。
+ * 把底层传输换成 Tauri：数字调用号 → service_call → Rust。
+ *
+ * 后端未实现的方法返回 NotImplemented（前端拿到 undefined/空值），
+ * 不再回退到假数据——展示假数据比明确「未实现」更危险。
  */
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { open } from "@tauri-apps/plugin-dialog";
 import { CALL_MAP } from "./callMap";
 import { fixtureFor } from "./fixtures";
 
@@ -46,15 +49,36 @@ interface ServiceEnvelope {
   value?: unknown;
 }
 
+/**
+ * 原生目录选择器：这些调用是 UI 交互，不是后端逻辑，
+ * 因此在前端用 Tauri dialog 插件实现（后端不参与）。
+ */
+const DIALOG_CALLS = new Set([
+  "LargeFilesService.SelectFolder",
+  "DuplicatesService.SelectFolder",
+  "InstallerService.SelectFolder",
+  "CustomCleanupService.SelectFolders",
+  "DiskAnalysisService.SelectFolder",
+]);
+
+async function callDialog(name: string): Promise<unknown> {
+  if (name === "CustomCleanupService.SelectFolders") {
+    const picked = await open({ directory: true, multiple: true, title: "选择扫描目录" });
+    return Array.isArray(picked) ? picked : [];
+  }
+  const picked = await open({ directory: true, multiple: false, title: "选择扫描目录" });
+  return typeof picked === "string" ? picked : "";
+}
+
 async function callService(name: string, args: unknown[]): Promise<unknown> {
   if (isTauri) {
-    try {
-      const envelope = await invoke<ServiceEnvelope>("service_call", { call: name, args });
-      if (envelope?.kind === "value") return envelope.value;
-    } catch {
-      // 后端尚未注册该方法时回退到 fixture；真实实现报错也应让页面可用。
-    }
+    if (DIALOG_CALLS.has(name)) return callDialog(name);
+    const envelope = await invoke<ServiceEnvelope>("service_call", { call: name, args });
+    if (envelope?.kind === "value") return envelope.value;
+    // 后端显式返回 notImplemented：调用方按「未实现」处理。
+    return undefined;
   }
+  // 浏览器预览（无 Tauri 后端）下用只读 fixture 展示页面骨架。
   return fixtureFor(name);
 }
 

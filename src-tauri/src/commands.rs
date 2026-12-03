@@ -17,33 +17,46 @@ pub struct AppMetadata {
 
 /// 前端 Wails 兼容层调用的统一入口。
 #[tauri::command]
-pub async fn service_call(app: AppHandle, call: String, args: Option<Vec<Value>>) -> ServiceEnvelope {
+pub async fn service_call(
+    app: AppHandle,
+    call: String,
+    args: Option<Vec<Value>>,
+) -> ServiceEnvelope {
     let args = args.unwrap_or_default();
-    if matches!(call.as_str(), "DiskAnalysisService.SelectFolder" | "LargeFilesService.SelectFolder"
-        | "DuplicatesService.SelectFolder" | "InstallerService.SelectFolder" | "CustomCleanupService.SelectFolders") {
+    if matches!(
+        call.as_str(),
+        "DiskAnalysisService.SelectFolder"
+            | "LargeFilesService.SelectFolder"
+            | "DuplicatesService.SelectFolder"
+            | "InstallerService.SelectFolder"
+            | "CustomCleanupService.SelectFolders"
+    ) {
         let (tx, rx) = tokio::sync::oneshot::channel();
         tauri_plugin_dialog::DialogExt::dialog(&app)
             .file()
             .set_title("选择要分析的文件夹")
-            .pick_folder(move |path| { let _ = tx.send(path); });
+            .pick_folder(move |path| {
+                let _ = tx.send(path);
+            });
         let selected = rx.await.ok().flatten();
-        let path = selected.and_then(|p| p.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let path = selected
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         return ServiceEnvelope::value(Value::String(path));
     }
     let result = dispatch(&call, args.clone());
 
     // 设置保存同步到系统偏好：托盘关闭行为、自启、通知阈值都读这一份。
-    if call == "SettingsService.SaveSettings" {
-        if let Some(settings) = args.first() {
-            if let Err(error) = system::prefs::save_settings(&app, settings) {
-                log::warn!("settings_sync_failed error={error}");
-            }
-            system::autostart::sync(&app);
-            // 同步到服务引擎：keepRecentDays / agentDeepClean / defaultMethod 即时生效。
-            if let Ok(mut guard) = cachepal_services::engine::engine().lock() {
-                guard.apply_settings(settings);
-            }
+    if call == "SettingsService.SaveSettings"
+        && let Some(settings) = args.first()
+    {
+        if let Err(error) = system::prefs::save_settings(&app, settings) {
+            log::warn!("settings_sync_failed error={error}");
+        }
+        system::autostart::sync(&app);
+        if let Ok(mut guard) = cachepal_services::engine::engine().lock() {
+            guard.apply_settings(settings);
         }
     }
 
@@ -51,24 +64,20 @@ pub async fn service_call(app: AppHandle, call: String, args: Option<Vec<Value>>
     if matches!(
         call.as_str(),
         "TaskService.Clean" | "TaskService.CleanWith" | "CleanWorkbenchService.Clean"
-    ) {
-        if let ServiceEnvelope::Value { value } = &result {
-            let reclaimed = value
-                .get("reclaimed")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let failed = value
-                .get("failedCount")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            system::notify::clean_done(&app, reclaimed, failed);
-        }
+    ) && let ServiceEnvelope::Value { value } = &result
+    {
+        let reclaimed = value.get("reclaimed").and_then(Value::as_i64).unwrap_or(0);
+        let failed = value
+            .get("failedCount")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        system::notify::clean_done(&app, reclaimed, failed);
     }
 
-    if call == "TaskService.Overview" {
-        if let ServiceEnvelope::Value { value } = &result {
-            system::notify::low_disk(&app, value);
-        }
+    if call == "TaskService.Overview"
+        && let ServiceEnvelope::Value { value } = &result
+    {
+        system::notify::low_disk(&app, value);
     }
 
     result
