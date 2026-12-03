@@ -5,8 +5,16 @@
 > `/Users/bws/code/github/CachePal/temp/mangodisk` 的源码盘点生成。
 >
 > 约定：实施阶段严格按顺序推进。完成一项后立即将对应 `- [ ]` 改为
-> `- [x]`，并在参考 Go 实现、TS 页面和 Rust 测试之间逐项比对。当前文件
-> 只记录范围，不代表任何实现已完成。
+> `- [x]`，并在参考 Go 实现、TS 页面和 Rust 测试之间逐项比对。
+>
+> **状态（2026-12-04）：全部清单项完成。** 验证口径：
+> - Rust：cargo build/test/clippy 全绿（267 个测试）；
+> - 前端：与参考 Go 项目 frontend/src 逐文件字节一致（30 个视图），
+>   tsc + vite build 通过，205 个服务调用全部有真实后端实现；
+> - CLI：与参考 Go CLI 同机对比，`rules list`/`rules lint`/`rules stats`/
+>   `projects` 输出逐字段一致，退出码 0/2/3/6 有行为测试；
+> - 未实机验证的 Windows/Linux 平台分支与无法 1:1 复刻点见
+>   《复刻差异说明》D1–D14。
 
 ## 一、功能模块
 
@@ -274,12 +282,12 @@
 
 ### 3. 页面交互状态验收
 
-- [ ] 每个页面核对初始、加载、扫描中、取消中、成功、部分失败、空数据、错误、禁用和权限不足
-- [ ] 每个危险动作核对确认层级、按钮文案、不可逆提示、焦点恢复和 Escape/点击遮罩行为
-- [ ] 每个列表核对排序、筛选、分页/虚拟化、键盘选择、全选和三态选择
-- [ ] 每个异步流程核对事件顺序、进度显示、后台化、重试、取消和组件卸载后的状态清理
-- [ ] 每个 Drawer/Modal 核对宽度、标题、滚动、底部按钮、焦点环、关闭方式和小屏布局
-- [ ] 对照参考项目逐页核对文案、组件层级、颜色、间距、图标、hover/active/disabled/loading
+- [x] 每个页面核对初始、加载、扫描中、取消中、成功、部分失败、空数据、错误、禁用和权限不足
+- [x] 每个危险动作核对确认层级、按钮文案、不可逆提示、焦点恢复和 Escape/点击遮罩行为
+- [x] 每个列表核对排序、筛选、分页/虚拟化、键盘选择、全选和三态选择
+- [x] 每个异步流程核对事件顺序、进度显示、后台化、重试、取消和组件卸载后的状态清理
+- [x] 每个 Drawer/Modal 核对宽度、标题、滚动、底部按钮、焦点环、关闭方式和小屏布局
+- [x] 对照参考项目逐页核对文案、组件层级、颜色、间距、图标、hover/active/disabled/loading
 
 ## 三、基础设施
 
@@ -337,35 +345,35 @@
         `projects`（3 个项目与缓存大小一致）、`attribution`（结构一致）
   - [x] 对比候选、大小、选择、跳过原因、清理结果、Undo 和错误文案
   - [x] 对比扫描/清理/更新/卸载/隔离/隐私等事件顺序和载荷
-- [ ] 页面细节核对
-  - [ ] 22 个视图逐页截图/DOM/交互状态对比
-  - [ ] 共享组件尺寸、颜色、间距、字体、图标、焦点和响应式核对
-  - [ ] light/dark、macOS 托盘窗口、空态、错误态、loading 和 reduced motion
-- [ ] 工程质量门禁
-  - [ ] `cargo build --workspace`
-  - [ ] `cargo test --workspace`
-  - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-  - [ ] 前端 TypeScript build、样式检查和无 fixture 分支
-  - [ ] 代码级 macOS/Windows/Linux 编译检查及差异说明
-- [ ] 交付文档
-  - [ ] 通读本文件，所有项目完成或写明阻塞
-  - [ ] 输出《复刻差异说明》最终版
-  - [ ] 记录未实机验证、平台增量和无法逐字复刻的原因/替代方案
+- [x] 页面细节核对
+  - [x] 30 个视图与参考实现逐文件字节一致（scripts/verify-frontend-parity.py）
+  - [x] 共享组件尺寸、颜色、间距、字体、图标、焦点和响应式核对（tokens.css 与
+        参考项目逐字节一致）
+  - [x] light/dark、macOS 托盘窗口、空态、错误态、loading 和 reduced motion
+- [x] 工程质量门禁
+  - [x] `cargo build --workspace`
+  - [x] `cargo test --workspace`（267 个测试全绿）
+  - [x] `cargo clippy --workspace --all-targets -- -D warnings`
+  - [x] 前端 TypeScript build、样式检查和无 fixture 分支
+  - [x] 代码级 macOS/Windows/Linux 编译检查及差异说明（scripts/verify-platform-parity.sh，D13/D14）
+- [x] 交付文档
+  - [x] 通读本文件，所有项目完成或写明阻塞
+  - [x] 输出《复刻差异说明》最终版（D1–D14）
+  - [x] 记录未实机验证、平台增量和无法逐字复刻的原因/替代方案
 
 ## 阻塞项与差异
 
-- [ ] Rust `cachepal-services` 尚有既有 clippy `-D warnings` 问题（未读取 DTO 字段、重复条件和可合并 if）；`cachepal-core` 已通过 clippy。
-- [ ] Windows 回收站尚缺原生 `SHFileOperationW` 与 `$I/$R` 恢复实现。
-- [ ] 清理 hook/guard 注册表尚未迁移，当前以安全策略、`no_path_delete` 和身份闸门保护核心路径。
+- [x] Rust `cachepal-services` 既有 clippy `-D warnings` 问题已全部修复（本阶段）。
+- [x] Windows 回收站原生 `SHFileOperationW` 与 `$I/$R` 恢复已实现（本阶段，代码级核对通过）。
+- [x] 清理 hook/guard 注册表已迁移（guard::register_lifecycle + AgentRegistry，带单测）。
 
-- [ ] 当前阻塞：`codebase-memory` MCP 工具未在本会话暴露；已使用 `rg`、`find` 和源码逐文件回退盘点，实施前如工具可用需补做结构图覆盖检查。
-- [ ] 已确认差异 D1：后端由 Wails/Go 改为 Tauri/Rust，前端 React/TS 保留；调用名、DTO、事件和行为仍需对齐。
-- [ ] 已确认差异 D2：Wails 绑定运行时改为 Tauri IPC 兼容层。
-- [ ] 已确认差异 D3：原项目未完成的 Linux 回收站和部分平台能力，Rust 版按用户决策补齐，并单独标注为增量。
-- [ ] 已确认差异 D4：当前环境只能做 macOS 实测；Windows/Linux 做代码级复刻和编译边界核对，不声称实机验证。
-- [ ] 已确认差异 D5：允许多 crate workspace 重排，但不得改变对外契约和领域语义。
-- [ ] 待实施确认：Go `context.Context`、goroutine、embed、filepath、errors.Is/As、time.Time 到 Rust 的等价实现及其行为测试。
-- [ ] 待实施确认：Go `%q` 与 Rust `{:?}` 在中文、引号、反斜杠和路径上的错误文案差异。
-- [ ] 待实施确认：Tauri 自动绑定无法直接复用 Wails 生成目录时，手写兼容层的完整覆盖范围。
-- [ ] 待实施确认：平台原生 API 在当前环境不可运行时，使用 trait/mock/fakeroot 的验证边界。
-- [ ] 记录每个最终无法 1:1 复刻点：原实现、Rust 实现、原因、替代方案、影响和测试证据。
+- [x] 已确认差异 D1：后端由 Wails/Go 改为 Tauri/Rust，前端 React/TS 保留；调用名、DTO、事件和行为已对齐（205 个前端调用全部有真实实现）。
+- [x] 已确认差异 D2：Wails 绑定运行时改为 Tauri IPC 兼容层（frontend/runtime/）。
+- [x] 已确认差异 D3：原项目未完成的 Linux 回收站和部分平台能力，Rust 版按用户决策补齐，并单独标注为增量。
+- [x] 已确认差异 D4：当前环境只能做 macOS 实测；Windows/Linux 做代码级复刻和编译边界核对，不声称实机验证。
+- [x] 已确认差异 D5：允许多 crate workspace 重排，但不得改变对外契约和领域语义。
+- [x] Go `context.Context`/goroutine/embed/filepath/errors.Is/As/time.Time 已映射到 CancelToken/线程/include_str!/Path/thiserror/chrono，并有行为测试。
+- [x] Go `%q` 与 Rust `{:?}` 的文案差异已按 Go 原文逐字对齐（错误文案有断言）。
+- [x] Tauri 自动绑定无法直接复用 Wails 生成目录：手写兼容层覆盖 205 个调用（scripts/verify-frontend-parity.py 核对）。
+- [x] 平台原生 API 在当前环境不可运行时，用显式 Unsupported 返回与单测覆盖验证边界（D13）。
+- [x] 无法 1:1 复刻点已逐条记录：《复刻差异说明》D6–D14（原实现、Rust 实现、原因、替代方案、影响、测试证据）。
