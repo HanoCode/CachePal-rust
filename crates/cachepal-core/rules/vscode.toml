@@ -1,0 +1,15 @@
+# VS Code（Windows）缓存。只清理 Electron 的缓存子目录，不触碰 User 设置、扩展与工作区状态。
+# 规则路径不存在时扫描器会自动跳过，因此装了 VS Code 才会出现卡片。
+
+[[rules]]
+id = "vscode-cache"
+name = "VS Code 缓存"
+risk = "safe"
+regenerable = true
+platforms = ["windows"]
+category = "devtool"
+vendor = "vscode"
+data_type = "cache"
+impact = "编辑器渲染与代码缓存，下次启动自动重建，首次启动可能稍慢。不影响设置、扩展与工作区"
+paths = ["~/AppData/Roaming/Code/Cache", "~/AppData/Roaming/Code/CachedData", "~/AppData/Roaming/Code/Code Cache", "~/AppData/Roaming/Code/GPUCache"]
+mode = "contents"

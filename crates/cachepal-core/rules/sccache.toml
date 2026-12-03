@@ -1,0 +1,30 @@
+# sccache 编译缓存。路径为默认位置，尚未在本机核实；缓存上限可由 SCCACHE_CACHE_SIZE 调整。
+# 风险定为 confirm：sccache 服务运行时删除目录，正在进行的编译可能报错，因此不默认勾选。
+
+[[rules]]
+id = "rust-sccache-windows"
+name = "sccache 编译缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+category = "devenv"
+vendor = "sccache"
+data_type = "cache"
+impact = "sccache 编译缓存。删除后下次编译会变慢，随后自动重建。删除前请先执行 sccache --stop-server"
+post_clean_hint = "sccache --start-server && cargo build 重新生成缓存"
+paths = ["~/AppData/Local/Mozilla/sccache/cache"]
+mode = "contents"
+
+[[rules]]
+id = "rust-sccache-unix"
+name = "sccache 编译缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux"]
+category = "devenv"
+vendor = "sccache"
+data_type = "cache"
+impact = "sccache 编译缓存。删除后下次编译会变慢，随后自动重建。删除前请先执行 sccache --stop-server"
+post_clean_hint = "sccache --start-server && cargo build 重新生成缓存"
+paths = ["~/.cache/sccache", "~/Library/Caches/Mozilla.sccache"]
+mode = "contents"

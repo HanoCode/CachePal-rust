@@ -1,0 +1,41 @@
+# 办公效率类缓存。只指向各应用的 Caches 目录，不触碰文档、账号与配置。
+# risk=confirm：默认不勾选，由用户逐项确认。路径不存在时扫描器自动跳过。
+
+[[rules]]
+id = "wps-cache"
+name = "WPS 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "office"
+vendor = "wps"
+data_type = "cache"
+impact = "WPS 临时缓存，不影响已保存的文档与账号"
+paths = ["~/Library/Containers/com.kingsoft.wpsoffice.mac/Data/Library/Caches"]
+mode = "contents"
+
+[[rules]]
+id = "mail-cache"
+name = "邮件客户端缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "office"
+vendor = "apple"
+data_type = "cache"
+impact = "Apple 邮件的应用缓存，不影响本地邮件与账号设置"
+paths = ["~/Library/Caches/com.apple.mail"]
+mode = "contents"
+
+[[rules]]
+id = "slack-cache"
+name = "Slack 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "office"
+vendor = "slack"
+data_type = "cache"
+impact = "Slack 临时缓存，不影响消息与账号"
+paths = ["~/Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Caches"]
+mode = "contents"

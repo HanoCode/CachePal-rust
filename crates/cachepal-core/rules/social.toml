@@ -1,0 +1,201 @@
+# 社交通讯类缓存。只指向各应用的 Caches 目录，不触碰聊天记录、账号与配置。
+# risk=confirm：默认不勾选，由用户逐项确认。路径不存在时扫描器自动跳过。
+#
+# protected：聊天数据库、媒体与登录态的硬保护。它们可能是任何规则误写的
+# 路径，因此在 registry 层整体拒绝，扫描与删除都到不了（纵深防御）。
+protected = [
+  # 微信
+  "~/Library/Containers/com.tencent.xinWeChat/Data/Documents",
+  "~/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support",
+  "~/Documents/WeChat Files",
+  "~/AppData/Local/Tencent/WeChat/FileStorage",
+  # QQ
+  "~/Library/Containers/com.tencent.qq/Data/Documents",
+  "~/Documents/QQ Files",
+  "~/AppData/Local/Tencent/QQ/FileStorage",
+  # 钉钉 / 企业微信 / 飞书
+  "~/Library/Containers/com.dingtalk.mac/Data/Documents",
+  "~/AppData/Local/DingTalk/DingTalkUserData",
+  "~/Library/Containers/com.tencent.WeWorkMac/Data/Documents",
+  "~/Documents/WXWork",
+  "~/Library/Containers/com.bytedance.lark.desktop/Data/Documents",
+  "~/AppData/Local/Lark/UserData",
+  # Telegram（tdata 是会话与登录态）
+  "~/Library/Containers/ru.keepcoder.Telegram/Data/Documents",
+  "~/AppData/Roaming/Telegram Desktop/tdata",
+  # Discord / Slack
+  "~/Library/Application Support/discord",
+  "~/AppData/Roaming/discord/User Data",
+  "~/Library/Application Support/Slack",
+  "~/AppData/Roaming/Slack/User Data",
+  # 迅雷 / 百度网盘
+  "~/Library/Containers/com.xunlei.Thunder/Data/Documents",
+  "~/AppData/Local/Xunlei/Profiles",
+  "~/Library/Containers/com.baidu.BaiduNetdisk-mac/Data/Documents",
+  "~/AppData/Roaming/BaiduNetdisk",
+]
+
+[[rules]]
+id = "wechat-cache"
+name = "微信缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "wechat"
+data_type = "cache"
+impact = "微信的图片/文件等临时缓存，下次使用自动重建；聊天记录与账号不受影响"
+paths = [
+  "~/Library/Containers/com.tencent.xinWeChat/Data/Library/Caches",
+  "~/Library/Caches/com.tencent.xinWeChat",
+  "~/AppData/Local/Tencent/WeChat/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "qq-cache"
+name = "QQ 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "qq"
+data_type = "cache"
+impact = "QQ 临时缓存，不影响聊天记录与账号"
+paths = [
+  "~/Library/Containers/com.tencent.qq/Data/Library/Caches",
+  "~/AppData/Local/Tencent/QQ/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "dingtalk-cache"
+name = "钉钉缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "dingtalk"
+data_type = "cache"
+impact = "钉钉临时缓存，不影响消息与账号"
+paths = [
+  "~/Library/Containers/com.dingtalk.mac/Data/Library/Caches",
+  "~/AppData/Local/DingTalk/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "lark-cache"
+name = "飞书缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "lark"
+data_type = "cache"
+impact = "飞书临时缓存，不影响消息与账号"
+paths = [
+  "~/Library/Containers/com.bytedance.lark.desktop/Data/Library/Caches",
+  "~/AppData/Local/Lark/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "wecom-cache"
+name = "企业微信缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "wecom"
+data_type = "cache"
+impact = "企业微信临时缓存，不影响消息与账号"
+paths = [
+  "~/Library/Containers/com.tencent.WeWorkMac/Data/Library/Caches",
+  "~/AppData/Local/Tencent/WeWork/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "telegram-cache"
+name = "Telegram 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "telegram"
+data_type = "cache"
+impact = "Telegram 渲染缓存；tdata（会话/登录态）受保护"
+paths = [
+  "~/Library/Containers/ru.keepcoder.Telegram/Data/Library/Caches",
+  "~/AppData/Local/Telegram Desktop/cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "discord-cache"
+name = "Discord 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "discord"
+data_type = "cache"
+impact = "Discord 渲染缓存；消息与登录态不受影响"
+paths = [
+  "~/Library/Caches/com.hnc.Discord",
+  "~/AppData/Roaming/discord/Cache",
+  "~/AppData/Roaming/discord/Code Cache",
+  "~/AppData/Roaming/discord/GPUCache",
+]
+mode = "contents"
+
+[[rules]]
+id = "social-slack-cache"
+name = "Slack 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "slack"
+data_type = "cache"
+impact = "Slack 渲染缓存；消息与登录态不受影响"
+paths = [
+  "~/Library/Caches/com.tinyspeck.slackmacgap",
+  "~/AppData/Roaming/Slack/Cache",
+  "~/AppData/Roaming/Slack/Code Cache",
+  "~/AppData/Roaming/Slack/GPUCache",
+]
+mode = "contents"
+
+[[rules]]
+id = "thunder-cache"
+name = "迅雷缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "thunder"
+data_type = "cache"
+impact = "迅雷下载/更新缓存；已下载文件不受影响"
+paths = [
+  "~/Library/Containers/com.xunlei.Thunder/Data/Library/Caches",
+  "~/AppData/Local/Xunlei/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "baidunetdisk-cache"
+name = "百度网盘缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "windows"]
+category = "social"
+vendor = "baidunetdisk"
+data_type = "cache"
+impact = "百度网盘渲染/传输缓存；云端文件与登录态不受影响"
+paths = [
+  "~/Library/Containers/com.baidu.BaiduNetdisk-mac/Data/Library/Caches",
+  "~/AppData/Local/BaiduNetdisk/Cache",
+]
+mode = "contents"

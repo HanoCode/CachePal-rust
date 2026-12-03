@@ -1,0 +1,18 @@
+# uv package cache.
+# `uv cache prune` removes only unreachable versions, keeping currently-used
+# wheels. This is deliberately less aggressive than `uv cache clean` (which
+# wipes everything); prune is the safer default.
+
+[[rules]]
+id = "uv-cache"
+name = "uv cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "uv"
+data_type = "cache"
+impact = "uv package cache; prune removes unreachable versions only"
+post_clean_hint = "uv sync 重新下载；uv cache prune 只清理不可达版本"
+command = ["uv", "cache", "prune"]
+paths = ["~/Library/Caches/uv", "~/.cache/uv"]

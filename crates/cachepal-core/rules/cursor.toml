@@ -1,0 +1,17 @@
+# Cursor（macOS）Electron 缓存。只清理渲染与代码缓存子目录，
+# 不触碰 IndexedDB、Local Storage、Session Storage、Cookies、User（设置）等登录态与会话数据。
+# 子目录已在本机核实存在（Cache、CachedData、Code Cache、GPUCache）。
+# ~/.cursor 下的 projects、skills-cursor、hooks、mcp 配置等均不在此列。
+
+[[rules]]
+id = "cursor-cache-darwin"
+name = "Cursor 缓存"
+risk = "safe"
+regenerable = true
+platforms = ["darwin"]
+category = "devtool"
+vendor = "cursor"
+data_type = "cache"
+impact = "编辑器渲染与代码缓存，下次启动自动重建，首次启动可能稍慢。不影响设置、扩展、项目记录与登录状态"
+paths = ["~/Library/Application Support/Cursor/Cache", "~/Library/Application Support/Cursor/CachedData", "~/Library/Application Support/Cursor/Code Cache", "~/Library/Application Support/Cursor/GPUCache"]
+mode = "contents"

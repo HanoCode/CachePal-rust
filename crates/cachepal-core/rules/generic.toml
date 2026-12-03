@@ -1,0 +1,24 @@
+# Generic OS cache directories.
+# These are catch-all cache roots. The scanner lists their immediate children
+# (e.g. ~/Library/Caches/<AppName>) individually. When no explicit rule covers
+# an entry, it becomes a generic candidate. Entries already claimed by a
+# specific rule (npm-cache, chrome-cache, go-build-cache, etc.) are excluded
+# to prevent double-counting.
+
+[[generic]]
+root = "~/Library/Caches"
+category = "system"
+min_mb = 150
+risk = "confirm"
+impact = "app caches; first launch of each app may be slower, accounts and files unaffected"
+
+# ~/.cache 下并非全部是缓存：实测包含 magpie、deja（含 records.bin 等索引数据）、
+# codex-runtimes、mobile-app-building（运行时与依赖）等应用状态。
+# 因此这里只测量、不提供删除，避免把应用数据当作可再生缓存误删。
+# 已知的纯缓存目录（如 go-build、uv、pip、huggingface）由各自的专用规则处理。
+[[generic]]
+root = "~/.cache"
+category = "system"
+min_mb = 150
+risk = "measure_only"
+impact = "~/.cache 下的应用数据与运行时，仅测量，不在此删除"

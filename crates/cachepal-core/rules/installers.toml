@@ -1,0 +1,73 @@
+# 安装包与设备备份：用户主动下载/生成的大体积文件，不是缓存。
+# 全部 confirm / sensitive，默认不勾选；不参与「按目标空间勾选」（只选可再生项）。
+# 删除仍走回收站，可撤销。
+
+# 下载目录里的安装包。只匹配安装镜像后缀，不匹配 .zip/.tar.gz 等可能是用户资料的压缩包。
+[[rules]]
+id = "installers-downloads"
+name = "下载目录中的安装包"
+risk = "confirm"
+regenerable = false
+platforms = ["darwin", "windows", "linux"]
+category = "other"
+data_type = "other"
+kind = "other"
+impact = "Downloads 中的 .dmg/.pkg/.xip/.msi/.iso 安装镜像；确认不再需要安装时再清理，删除后需重新下载"
+requires_network = true
+rebuild_cost = "low"
+rebuild_cost_note = "需要重新下载安装镜像"
+paths = [
+  "~/Downloads/*.dmg",
+  "~/Downloads/*.pkg",
+  "~/Downloads/*.xip",
+  "~/Downloads/*.msi",
+  "~/Downloads/*.iso",
+]
+mode = "glob"
+
+# iPhone / iPad 本地备份。属于用户数据，sensitive：可勾选但默认不勾，且受 24h recency 保护。
+[[rules]]
+id = "installers-ios-backup"
+name = "iPhone / iPad 本地备份"
+risk = "sensitive"
+regenerable = false
+platforms = ["darwin"]
+category = "other"
+vendor = "apple"
+data_type = "other"
+kind = "other"
+impact = "MobileSync 设备备份；删除后本机不再保留该备份，需连接设备重新备份"
+paths = ["~/Library/Application Support/MobileSync/Backup"]
+mode = "contents"
+
+# Xcode 归档：用于重新导出 / 上传 App Store，不是可再生缓存。
+[[rules]]
+id = "installers-xcode-archives"
+name = "Xcode 归档（.xcarchive）"
+risk = "confirm"
+regenerable = false
+platforms = ["darwin"]
+category = "devtool"
+vendor = "apple"
+data_type = "other"
+kind = "other"
+impact = "Xcode Archives；用于重新导出 IPA 或上传 App Store，删除后需重新 Archive"
+paths = ["~/Library/Developer/Xcode/Archives"]
+mode = "contents"
+
+# iOS DeviceSupport：连接设备时自动重建，属于可再生产物。
+[[rules]]
+id = "installers-xcode-device-support"
+name = "Xcode 设备支持文件"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "devtool"
+vendor = "apple"
+data_type = "cache"
+kind = "cache"
+impact = "iOS DeviceSupport；连接设备时自动重建，删除后首次连接会变慢"
+rebuild_cost = "low"
+rebuild_cost_note = "首次连接设备时重新生成"
+paths = ["~/Library/Developer/Xcode/iOS DeviceSupport"]
+mode = "contents"

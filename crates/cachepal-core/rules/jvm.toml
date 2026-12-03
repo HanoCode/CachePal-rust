@@ -1,0 +1,30 @@
+# JVM 生态：Gradle 缓存（可重新下载，regret）与 Maven 本地仓库（measure_only）。
+# Maven 本地仓库可能包含 mvn install 安装的本地产物，无法区分，因此只测量。
+
+[[rules]]
+id = "gradle-caches"
+name = "Gradle 依赖与构建缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "gradle"
+data_type = "cache"
+impact = "Gradle 下载的依赖与编译缓存。删除后下次构建需要重新下载依赖（需联网）"
+post_clean_hint = "./gradlew build 重新下载依赖（需联网）"
+paths = ["~/.gradle/caches"]
+mode = "contents"
+
+[[rules]]
+id = "maven-repo"
+name = "Maven 本地仓库"
+risk = "measure_only"
+regenerable = false
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "maven"
+data_type = "other"
+impact = "Maven 本地仓库，包含已下载的依赖，也可能包含 mvn install 安装的本地产物。仅测量，不在此删除"
+post_clean_hint = "mvn dependency:go-offline 可重新下载依赖（仅测量项，不执行删除）"
+paths = ["~/.m2/repository"]
+mode = "contents"

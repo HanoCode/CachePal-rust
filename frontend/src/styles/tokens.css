@@ -1,0 +1,197 @@
+/* CachePal design tokens — single source of truth for color/spacing/type.
+   Reference: SkillHub apple-style light aesthetic (light default, dark fallback).
+
+   ⚠️ Naming contract (DESIGN.md §4): semantic vars are declared on :root
+   (LIGHT default — matching SkillHub's #F5F5F7 background) and overridden
+   under [data-theme="dark"]. The @theme inline block in globals.css maps them
+   into Tailwind utilities so `bg-surface` etc. resolve via var() and therefore
+   follow the active theme. NEVER hardcode a hex in a component. */
+
+:root {
+    /* ── Surfaces — three levels, no more (SkillHub apple palette) ────────── */
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: rgba(0, 0, 0, 0.04);
+    --border: rgba(0, 0, 0, 0.08);
+    --border-strong: rgba(0, 0, 0, 0.14);
+
+    /* ── Text (Apple: near-black, neutral gray) ──────────────────────────── */
+    --text: #1d1d1f;
+    --text-secondary: #6e6e73;
+    --text-muted: #6b6b70;
+
+    /* ── Brand accent — CachePal warm amber. Main action + focus ONLY. ────── */
+    --accent: #e8720c;
+    --accent-hover: #cf620a;
+    --accent-soft: rgba(232, 114, 12, 0.1);
+
+    /* Dialog header wash — very light brand warmth, no second hue.
+       Derived from semantic tokens so dark theme adapts automatically. */
+    --dialog-warm: color-mix(in srgb, var(--accent) 5%, var(--surface));
+
+    /* ── Regenerability (risk) — name matches semantics, per DESIGN.md §2.1. */
+    --regenerable: #1a7f37;
+    --regenerable-soft: rgba(26, 127, 55, 0.12);
+    --redownload: #b25000;
+    --redownload-soft: rgba(178, 80, 0, 0.12);
+    --destructive: #d70015;
+    --destructive-soft: rgba(215, 0, 21, 0.1);
+
+    /* ── Radii — two levels (+ sm for pills). Slightly rounder, apple feel. */
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xs: 3px; /* tiny indicators: 3px for 8px/16px controls */
+
+    /* ── Shadows — apple card series (SkillHub shadow-card / hover) ───────── */
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+    --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.07), 0 16px 40px rgba(0, 0, 0, 0.05);
+    --shadow-pop: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+
+    /* 输入框聚焦光晕：柔和暖色 halo，替代硬 outline。复用 aurora 色，随主题自适应。 */
+    --input-glow:
+        0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent),
+        0 0 12px 2px color-mix(in srgb, var(--bg-glow-a) 75%, transparent),
+        0 0 24px 6px color-mix(in srgb, var(--bg-glow-b) 55%, transparent);
+
+    /* ── Motion — single source of truth for interaction feedback ──────────
+       Rule: hover only changes color/shadow; active only applies a brief scale.
+       No hover translation or icon rotation anywhere in the app. */
+    --motion-fast: 120ms;   /* color, opacity, border-color */
+    --motion-base: 160ms;   /* box-shadow */
+    --motion-press: 100ms;  /* active scale */
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1); /* ease-out, no overshoot */
+    --press-scale: 0.97;
+
+    /* ── 通用背景：页面底色 + 三层极光 + 细网格，由 body 使用 ────────────── */
+    --bg-glow-a: rgba(255, 130, 46, 0.30); /* 品牌橙 */
+    --bg-glow-b: rgba(255, 96, 116, 0.16); /* 珊瑚粉 */
+    --bg-glow-c: rgba(255, 193, 96, 0.28); /* 暖金 */
+    --bg-grid: rgba(29, 29, 31, 0.045);
+
+    /* ── Titlebar height — consumed by the drag region + layout. ─────────── */
+    --titlebar-h: 48px;
+
+    /* ── Type scale ────────────────────────────────────────────────────────
+       A single staircase. Body = 13px; meta/pills = 11px; titles step up.
+       Every text-[..px] in the app should come from this scale.
+       Semantic roles: page/dialog title = --text-page-title (lg/16px semibold);
+       section/card title = --text-section-title (md/14px semibold);
+       body = sm/13px; secondary = xs/12px; meta/pill = 2xs/11px. */
+    --text-2xs: 0.6875rem;  /* 11px pills, dense meta */
+    --text-xs: 0.75rem;     /* 12px secondary labels, tooltips */
+    --text-sm: 0.8125rem;   /* 13px body default */
+    --text-md: 0.875rem;    /* 14px row titles, section headings */
+    --text-lg: 1rem;        /* 16px page/dialog title */
+    --text-xl: 1.25rem;     /* 20px hero/display title */
+    --text-2xl: 1.75rem;    /* 28px big stat */
+    --text-3xl: 2.25rem;    /* 36px hero number */
+
+    /* Semantic type roles (size + weight + leading) — use for consistency. */
+    --text-page-title-size: var(--text-lg);
+    --text-page-title-weight: 600;
+    --text-page-title-leading: 1.25;
+    --text-section-title-size: var(--text-md);
+    --text-section-title-weight: 600;
+    --text-section-title-leading: 1.4;
+    --text-body-size: var(--text-sm);
+    --text-body-secondary-size: var(--text-xs);
+    --text-meta-size: var(--text-2xs);
+
+    /* Leading pairs the scale. */
+    --leading-tight: 1.25;
+    --leading-normal: 1.5;
+
+    /* ── Control heights (kept px: fixed-height chrome must not break when the
+       user scales text via Dynamic Type; only type scales, not boxes) ────── */
+    --control-h-sm: 24px;  /* pills, checkbox */
+    --control-h: 32px;     /* buttons, inputs, selects */
+    --control-h-lg: 36px;  /* nav items */
+    --row-h: 40px;         /* compact list row */
+    --row-h-lg: 56px;      /* detailed list row (source rows) */
+
+    /* ── Spacing scale (4px base) — the only margins/paddings allowed ────── */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+
+    /* ── Named layout scale (DESIGN.md §5.1) ─────────────────────────────
+       Pages select a semantic size instead of owning arbitrary pixel values.
+       Keeping these in one place prevents headers, toolbars, rows and dialogs
+       from drifting to different rhythms across views. */
+    --layout-sidebar-collapsed-width: 68px;
+    --layout-sidebar-expanded-width: 200px;
+    --layout-page-padding-inline: 20px;
+    --layout-page-header-height: 58px;
+    --layout-workspace-toolbar-height: 36px;
+    --layout-workspace-control-height: 30px;
+    --layout-result-header-height: 36px;
+    --layout-result-row-height: 40px;
+    --layout-action-bar-height: 64px;
+    --layout-scrollbar-width: 8px;
+    --layout-page-readable-width: 1160px;
+    --layout-page-wide-width: 1280px;
+    --layout-dialog-compact-width: 440px;
+    --layout-dialog-standard-width: 520px;
+    --layout-dialog-large-width: 620px;
+    --layout-dialog-wide-width: 720px;
+    --layout-dialog-header-height: 68px;
+    --layout-dialog-footer-height: 56px;
+    --layout-dialog-body-inline-padding: 20px;
+    --layout-dialog-viewport-inset: 16px;
+    --result-item-gap: 2px;
+    --result-item-background-inset: 1px;
+
+    /* Icon sizes — pick from these three only. */
+    --icon-sm: 14px;
+    --icon-md: 16px;
+    --icon-lg: 20px;
+
+    /* Fonts: system UI stack + monospace for numbers/paths. */
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+        "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Menlo", monospace;
+
+    color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+    /* Dark fallback — same three-level surface ladder, dimmed. */
+    --bg: #0d0f12;
+    --surface: #14171c;
+    --surface-2: #1b1f26;
+    --border: #262b33;
+    --border-strong: #343a44;
+
+    --text: #e6e8ec;
+    --text-secondary: #9aa2ae;
+    --text-muted: #8a919d;
+
+    --accent: #f08a1d;
+    --accent-hover: #e8720c;
+    --accent-soft: rgba(240, 138, 29, 0.14);
+
+    --regenerable: #3fb950;
+    --regenerable-soft: rgba(63, 185, 80, 0.12);
+    --redownload: #d29922;
+    --redownload-soft: rgba(210, 153, 34, 0.12);
+    --destructive: #f85149;
+    --destructive-soft: rgba(248, 81, 73, 0.12);
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.25);
+    --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.3);
+    --shadow-pop: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+
+    /* 暗色极光降低亮度，避免盖过内容 */
+    --bg-glow-a: rgba(240, 138, 29, 0.20);
+    --bg-glow-b: rgba(232, 84, 110, 0.12);
+    --bg-glow-c: rgba(255, 193, 96, 0.10);
+    --bg-grid: rgba(255, 255, 255, 0.035);
+
+    color-scheme: dark;
+}

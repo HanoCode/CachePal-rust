@@ -1,0 +1,103 @@
+# Rust 工具链与 cargo 缓存规则。
+# 注意：TOML 根级键（protected）必须放在第一个 [[rules]] 之前。
+# 默认路径为 ~/.cargo 与 ~/.rustup；设置了 CARGO_HOME / RUSTUP_HOME 时实际位置不同，以本机为准（尚未在本机实测）。
+
+protected = [
+  "~/.cargo/config.toml",
+  "~/.cargo/credentials.toml",
+  "~/.cargo/credentials",
+  "~/.cargo/bin",
+  "~/.rustup/settings.toml",
+]
+
+# ---- cargo 依赖缓存：删除后需要重新下载或重新解压，因此风险为 regret，默认不勾选 ----
+
+[[rules]]
+id = "rust-cargo-registry-cache"
+name = "Cargo 下载的 crate 压缩包"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "cargo 下载的 .crate 压缩包。下次构建需要重新下载依赖（需联网）。不影响项目源码与 Cargo.toml"
+post_clean_hint = "cargo fetch 重新下载 crate（需联网）"
+paths = ["~/.cargo/registry/cache"]
+mode = "contents"
+
+[[rules]]
+id = "rust-cargo-registry-src"
+name = "Cargo 解压后的依赖源码"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "cargo 解压后的依赖源码，与 .crate 压缩包内容重复。删除后可由 .crate 重新解压；若压缩包也已清理，则需要重新下载"
+post_clean_hint = "cargo build 从 .crate 重新解压；若压缩包也已清理则 cargo fetch"
+paths = ["~/.cargo/registry/src"]
+mode = "contents"
+
+[[rules]]
+id = "rust-cargo-registry-index"
+name = "Cargo 索引缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "crates.io 索引缓存。下次解析依赖时重新拉取，需要联网"
+post_clean_hint = "cargo search <关键词> 或 cargo update 时重新拉取索引（需联网）"
+paths = ["~/.cargo/registry/index"]
+mode = "contents"
+
+[[rules]]
+id = "rust-cargo-git"
+name = "Cargo git 依赖缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "以 git 方式引入的依赖的仓库副本与检出目录。删除后下次构建需要重新克隆"
+post_clean_hint = "cargo build 时自动重新克隆 git 依赖（需联网）"
+paths = ["~/.cargo/git"]
+mode = "contents"
+
+# ---- rustup 下载临时目录：confirm，可清理但默认不勾选 ----
+
+[[rules]]
+id = "rust-rustup-downloads"
+name = "rustup 下载临时文件"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "rustup 安装或更新工具链时的下载临时目录。没有进行中的 rustup 操作时可以删除；若正在安装工具链，请先等待完成"
+post_clean_hint = "临时下载文件，无需重建；如需工具链用 rustup toolchain install <版本>"
+paths = ["~/.rustup/downloads", "~/.rustup/tmp"]
+mode = "contents"
+
+# ---- 已安装的工具链：measure_only，只测量、不可选，不通过本工具删除 ----
+# 工具链不是缓存，删除后需要重新安装，因此只展示大小，并给出官方命令供用户在终端自行执行。
+
+[[rules]]
+id = "rust-toolchains"
+name = "Rust 工具链（rustup 安装的编译器）"
+risk = "measure_only"
+regenerable = false
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "other"
+impact = "已安装的 rustc、cargo 与标准库。不是缓存，删除后需重新安装，因此仅测量，不在此删除。每个版本的体积以本机显示为准"
+post_clean_hint = "rustup toolchain install <版本> 重新安装（仅测量项，不执行删除）"
+paths = ["~/.rustup/toolchains"]
+mode = "contents"
+guide = ["rustup", "toolchain", "uninstall"]

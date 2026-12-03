@@ -1,0 +1,15 @@
+# Poetry 缓存（包与元数据）。Poetry 的虚拟环境不在此列，删除后重建成本较高。
+
+[[rules]]
+id = "poetry-cache"
+name = "Poetry 缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux"]
+category = "devenv"
+vendor = "poetry"
+data_type = "cache"
+impact = "Poetry 下载的包与索引缓存。删除后下次安装需要重新下载"
+post_clean_hint = "poetry install 重新下载"
+paths = ["~/Library/Caches/pypoetry", "~/.cache/pypoetry"]
+mode = "contents"

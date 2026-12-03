@@ -1,0 +1,152 @@
+# Linux 系统级缓存（design-baseline §3.7 P0-2）。
+#
+# 这些位置需要管理员权限，且多为硬链接/包管理器维护的存储。
+# 按 §5.3 裁决：不引入 sudo / 特权 Helper，只测量 + guide 引导官方命令，
+# 所有规则 no_path_delete = true —— policy 与 clean 双闸门拒绝路径删除。
+# platforms 限定 linux，其他平台零影响。
+
+[[rules]]
+id = "sys-apt-cache"
+name = "apt 下载包缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "debian"
+data_type = "cache"
+kind = "cache"
+impact = "apt 下载的 .deb 包缓存；需要管理员权限，请执行官方命令清理"
+rebuild_cost = "low"
+requires_network = false
+no_path_delete = true
+post_clean_hint = "apt-get clean 清空缓存；apt-get autoclean 只删过期包"
+guide = ["apt-get", "clean"]
+paths = ["/var/cache/apt/archives"]
+mode = "contents"
+
+[[rules]]
+id = "sys-dnf-cache"
+name = "dnf 包缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "redhat"
+data_type = "cache"
+kind = "cache"
+impact = "dnf/RPM 包缓存；需要管理员权限，请执行官方命令清理"
+rebuild_cost = "low"
+no_path_delete = true
+post_clean_hint = "dnf clean all 同时清理包与元数据缓存"
+guide = ["dnf", "clean", "all"]
+paths = ["/var/cache/dnf"]
+mode = "contents"
+
+[[rules]]
+id = "sys-pacman-cache"
+name = "pacman 包缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "arch"
+data_type = "cache"
+kind = "cache"
+impact = "pacman 下载的旧包；请执行官方命令，只清理不再安装的包"
+rebuild_cost = "low"
+no_path_delete = true
+post_clean_hint = "pacman -Sc 清旧包；-Scc 清空全部（包括当前版本）"
+guide = ["pacman", "-Sc"]
+paths = ["/var/cache/pacman/pkg"]
+mode = "contents"
+
+[[rules]]
+id = "sys-zypper-cache"
+name = "zypper 包缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "suse"
+data_type = "cache"
+kind = "cache"
+impact = "zypper 下载的 RPM 包；需要管理员权限，请执行官方命令清理"
+rebuild_cost = "low"
+no_path_delete = true
+guide = ["zypper", "clean"]
+paths = ["/var/cache/zypp/packages"]
+mode = "contents"
+
+[[rules]]
+id = "sys-journald"
+name = "systemd journal 日志"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "systemd"
+data_type = "log"
+kind = "log"
+impact = "系统日志，常用于故障排查；按时间真空清理，禁止按路径删除"
+rebuild_cost = "low"
+no_path_delete = true
+post_clean_hint = "先 journalctl --disk-usage 查看占用，再按需 vacuum"
+guide = ["journalctl", "--vacuum-time=7d"]
+paths = ["/var/log/journal"]
+mode = "contents"
+
+[[rules]]
+id = "sys-coredumps"
+name = "systemd coredump 转储"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "systemd"
+data_type = "log"
+kind = "log"
+impact = "崩溃转储，可用于定位问题；请先用官方工具查看再决定是否清理"
+rebuild_cost = "low"
+no_path_delete = true
+post_clean_hint = "coredumpctl info <PID> 查看后，使用 coredumpctl erase <PID> 删除"
+guide = ["coredumpctl", "list"]
+paths = ["/var/lib/systemd/coredump"]
+mode = "contents"
+
+[[rules]]
+id = "sys-flatpak-unused"
+name = "Flatpak 未使用运行时"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "flatpak"
+data_type = "version"
+kind = "version"
+impact = "不再被任何应用引用的 Flatpak 运行时；官方命令只回收无引用部分"
+rebuild_cost = "medium"
+rebuild_cost_note = "下次安装应用时重新拉取运行时"
+requires_network = true
+no_path_delete = true
+guide = ["flatpak", "uninstall", "--unused"]
+paths = ["~/.local/share/flatpak", "/var/lib/flatpak"]
+mode = "contents"
+
+[[rules]]
+id = "sys-snap-old"
+name = "Snap 旧版本缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["linux"]
+category = "system"
+vendor = "canonical"
+data_type = "version"
+kind = "version"
+impact = "Snap 保留的旧版本与下载缓存；请先调整保留策略，禁止按路径删除"
+rebuild_cost = "medium"
+requires_network = true
+no_path_delete = true
+post_clean_hint = "snap set system refresh.retain=2 限制保留版本数"
+guide = ["snap", "set", "system", "refresh.retain=2"]
+paths = ["/var/lib/snapd/cache"]
+mode = "contents"

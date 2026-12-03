@@ -1,0 +1,28 @@
+# JetBrains IDE 缓存与日志（macOS 与 Linux）。Windows 见 jetbrains.toml。
+# 只清理 caches 与 logs 目录；设置位于 config 目录，不在清理范围内。
+
+[[rules]]
+id = "jetbrains-caches-unix"
+name = "JetBrains IDE 缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux"]
+category = "devtool"
+vendor = "jetbrains"
+data_type = "cache"
+impact = "IDE 索引与缓存，删除后下次打开需重建索引，大项目可能耗时较长。不影响项目源码与设置"
+paths = ["~/Library/Caches/JetBrains", "~/.cache/JetBrains"]
+mode = "contents"
+
+[[rules]]
+id = "jetbrains-logs-unix"
+name = "JetBrains IDE 日志"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux"]
+category = "devtool"
+vendor = "jetbrains"
+data_type = "log"
+impact = "IDE 运行日志，删除后不影响使用，仅丢失历史日志"
+paths = ["~/Library/Logs/JetBrains"]
+mode = "contents"

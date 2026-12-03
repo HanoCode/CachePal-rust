@@ -1,0 +1,86 @@
+# 系统级缓存（需要管理员权限）。
+# 仅在设置「扫描系统级缓存」开启时参与扫描，默认关闭。
+# platforms 限定生效系统，Windows 与 macOS 的路径互不重叠。
+# 有意不纳入：Windows Prefetch（删除后影响启动速度）、
+# macOS /private/var/folders（正在使用的临时数据）。
+
+[[rules]]
+id = "sys-windows-temp"
+name = "Windows 系统临时目录"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+data_type = "temp"
+category = "system"
+kind = "temp"
+impact = "Windows 临时文件；正在使用的文件会被跳过，需要管理员权限"
+paths = ["C:/Windows/Temp"]
+mode = "contents"
+
+[[rules]]
+id = "sys-windows-update-download"
+name = "Windows 更新下载缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+data_type = "cache"
+category = "system"
+kind = "other"
+impact = "Windows 更新下载缓存；删除后下次更新会重新下载，需要管理员权限"
+paths = ["C:/Windows/SoftwareDistribution/Download"]
+mode = "contents"
+
+[[rules]]
+id = "sys-windows-wer"
+name = "Windows 错误报告与崩溃转储"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+data_type = "log"
+category = "system"
+kind = "log"
+impact = "Windows 错误报告与崩溃转储；需要管理员权限"
+paths = ["C:/ProgramData/Microsoft/Windows/WER"]
+mode = "contents"
+
+[[rules]]
+id = "sys-macos-diagnostic-reports"
+name = "macOS 系统诊断报告"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+data_type = "log"
+category = "system"
+kind = "log"
+impact = "系统崩溃与诊断报告；需要管理员权限"
+paths = ["/Library/Logs/DiagnosticReports"]
+mode = "contents"
+
+# WinSxS 是硬链接组件存储，禁止任何路径删除入口（DESIGN.md §10.5）。
+# 只测量 + guide 引导 DISM 官方命令；no_path_delete 在 policy 与 clean
+# 两层硬闸门拒绝路径删除，即使 measure_only 已二次确认也不放行。
+[[rules]]
+id = "sys-windows-winsxs"
+name = "Windows WinSxS 组件存储"
+risk = "measure_only"
+regenerable = false
+platforms = ["windows"]
+category = "system"
+vendor = "microsoft"
+data_type = "version"
+kind = "version"
+impact = "Windows 组件存储使用硬链接，禁止按路径删除；只能用 DISM 官方命令清理，误删会导致组件更新失败"
+rebuild_cost = "high"
+requires_network = true
+no_path_delete = true
+post_clean_hint = "以管理员身份运行 DISM /Online /Cleanup-Image /AnalyzeComponentStore 先看分析结论"
+guide = ["DISM", "/Online", "/Cleanup-Image", "/StartComponentCleanup"]
+paths = ["C:/Windows/WinSxS"]
+mode = "contents"
+
+[[generic]]
+root = "/Library/Caches"
+category = "system"
+min_mb = 150
+risk = "confirm"
+impact = "系统级应用缓存；需要管理员权限，删除后应用首次启动可能变慢"

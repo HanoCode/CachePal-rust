@@ -1,0 +1,13 @@
+{
+  "name": "cachepal-rust",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "tauri": "frontend/node_modules/.bin/tauri",
+    "tauri:dev": "frontend/node_modules/.bin/tauri dev",
+    "tauri:build": "frontend/node_modules/.bin/tauri build"
+  }
+}

@@ -1,0 +1,18 @@
+# Go build cache.
+# Compiled build artifacts; rebuilt automatically on the next `go build`.
+# No source is affected. contents-mode clears what's inside without removing
+# the directory itself.
+
+[[rules]]
+id = "go-build-cache"
+name = "Go build cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "go"
+data_type = "cache"
+impact = "compiled build artifacts; rebuilt on next build, no source affected"
+post_clean_hint = "go build ./... 时自动重建，无需手动操作"
+paths = ["~/Library/Caches/go-build", "~/.cache/go-build"]
+mode = "contents"

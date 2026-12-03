@@ -1,0 +1,159 @@
+# 项目内构建与检查缓存（按项目递归发现，与 rust_target.toml 使用同一机制）。
+# 每条规则只删除一个缓存子目录，标记文件决定"这里是一个项目"。
+# 风险定为 confirm：发现式规则走整目录删除，不经过逐文件的 24h 最近使用保护，
+# 因此与 rust-target 一样默认不勾选。
+# node_modules 内的缓存（.cache、.vite）：发现器不进入 node_modules，但从 package.json 所在目录直接拼接 discover_subdir 测量，因此可以覆盖。
+# 未覆盖：__pycache__（嵌套在任意子包中，固定子目录无法表达）。
+
+[[rules]]
+id = "proj-next-cache"
+name = "Next.js 构建缓存 (.next/cache)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "nextjs"
+data_type = "cache"
+impact = "Next.js 的增量编译缓存。删除后下次构建会变慢，构建产物 .next 本身不受影响"
+post_clean_hint = "npm run build 重新构建（.next/cache 自动重建）"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = ".next/cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-turbo-cache"
+name = "Turborepo 任务缓存 (.turbo)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "turborepo"
+data_type = "cache"
+impact = "Turborepo 的任务输出缓存。删除后下次执行任务需要重新计算，不影响源码"
+post_clean_hint = "npx turbo run build 重新计算任务输出"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = ".turbo"
+discover_depth = 6
+
+[[rules]]
+id = "proj-parcel-cache"
+name = "Parcel 构建缓存 (.parcel-cache)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "parcel"
+data_type = "cache"
+impact = "Parcel 的打包缓存。删除后下次打包会变慢，随后自动重建"
+post_clean_hint = "parcel build <入口> 时自动重建"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = ".parcel-cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-nuxt-cache"
+name = "Nuxt 生成目录 (.nuxt)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "nuxt"
+data_type = "cache"
+impact = "Nuxt 的生成文件。执行 dev 或 build 时会自动重新生成"
+post_clean_hint = "npm run dev 或 npm run build 时自动重新生成"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = ".nuxt"
+discover_depth = 6
+
+[[rules]]
+id = "proj-pytest-cache"
+name = "pytest 缓存 (.pytest_cache)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "pytest"
+data_type = "cache"
+impact = "pytest 记录的上次失败用例等状态。删除后下次运行会重新生成"
+post_clean_hint = "pytest 运行时自动重建"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "pyproject.toml"
+discover_subdir = ".pytest_cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-ruff-cache"
+name = "Ruff 缓存 (.ruff_cache)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "ruff"
+data_type = "cache"
+impact = "Ruff 的检查结果缓存。删除后下次检查会变慢，随后自动重建"
+post_clean_hint = "ruff check . 时自动重建"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "pyproject.toml"
+discover_subdir = ".ruff_cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-mypy-cache"
+name = "mypy 缓存 (.mypy_cache)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "mypy"
+data_type = "cache"
+impact = "mypy 的增量类型检查缓存。删除后下次检查会变慢，随后自动重建"
+post_clean_hint = "mypy <项目目录> 时自动重建"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "pyproject.toml"
+discover_subdir = ".mypy_cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-node-modules-cache"
+name = "node_modules/.cache（构建工具缓存）"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "node"
+data_type = "cache"
+impact = "node_modules 内的构建工具缓存（如 Babel、ESLint、webpack）。删除后下次构建会变慢，随后自动重建"
+post_clean_hint = "npm install && npm run build 重新生成"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = "node_modules/.cache"
+discover_depth = 6
+
+[[rules]]
+id = "proj-vite-cache"
+name = "Vite 依赖预构建缓存 (node_modules/.vite)"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "vite"
+data_type = "cache"
+impact = "Vite 的依赖预构建缓存。删除后下次启动 dev 服务器会重新预构建依赖，启动会变慢，随后自动重建"
+post_clean_hint = "npm run dev 时自动重新预构建依赖"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev", "~/source/repos"]
+discover_marker = "package.json"
+discover_subdir = "node_modules/.vite"
+discover_depth = 6

@@ -1,0 +1,16 @@
+# Yarn Classic 包缓存。Yarn Berry 的全局缓存结构不同，暂未覆盖。
+
+[[rules]]
+id = "yarn-cache"
+name = "Yarn 包缓存"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "yarn"
+data_type = "cache"
+impact = "Yarn 下载的包压缩文件。删除后下次安装会重新下载"
+post_clean_hint = "yarn install 重新下载"
+command = ["yarn", "cache", "clean"]
+paths = ["~/Library/Caches/Yarn", "~/.cache/yarn", "~/AppData/Local/Yarn/Cache"]
+mode = "contents"

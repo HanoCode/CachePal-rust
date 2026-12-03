@@ -1,0 +1,43 @@
+# 通用可再生数据：补齐专用规则之外的应用日志与当前用户临时文件。
+# 全部 risk = "confirm"（不默认勾选），删除仍走回收站并受 safety 策略约束。
+# 废纸篓刻意不在此列：CachePal 以「回收站 + 撤销」为安全底线，
+# 清空废纸篓会破坏该模型，不在通用清理规则里隐式提供删除入口。
+
+# macOS 用户应用日志。generic 机制按子目录逐个列出，并自动排除已被
+# 专用规则占用的子目录（如 ~/Library/Logs/JetBrains），避免重复计量。
+[[generic]]
+root = "~/Library/Logs"
+category = "system"
+min_mb = 20
+risk = "confirm"
+impact = "应用运行日志；删除后仅丢失历史排障信息，应用数据不受影响"
+
+# 当前用户临时目录，补充 system.toml 中需管理员权限的 C:/Windows/Temp。
+[[rules]]
+id = "general-windows-user-temp"
+name = "Windows 用户临时文件"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+data_type = "temp"
+category = "system"
+kind = "temp"
+impact = "当前用户临时文件；正在使用的文件会被跳过，删除后应用会重新生成"
+min_mb = 50
+paths = ["~/AppData/Local/Temp"]
+mode = "contents"
+
+# Windows 用户级崩溃转储，与系统级 WER（需管理员）分开。
+[[rules]]
+id = "general-windows-crashdumps"
+name = "Windows 用户崩溃转储"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+data_type = "log"
+category = "system"
+kind = "log"
+impact = "应用崩溃转储；仅用于排障，删除不影响应用数据"
+min_mb = 20
+paths = ["~/AppData/Local/CrashDumps"]
+mode = "contents"

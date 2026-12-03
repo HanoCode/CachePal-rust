@@ -1,0 +1,104 @@
+# Vibe Coding 配置
+# 此配置文件定义了 AI agents 的协作参数和工具链配置
+
+[environment]
+rust_version = "1.92"
+tauri_version = "2.0"
+node_version = "20"
+typescript_version = "5"
+target_platforms = ["darwin", "windows", "linux"]
+
+[tools]
+code_analysis = ["clippy", "rust-analyzer", "cargo-audit"]
+testing = ["cargo-test", "tauri-test", "cargo-tarpaulin"]
+documentation = ["rustdoc", "typedoc", "mdbook"]
+monitoring = ["tracing", "metrics", "tracing-subscriber"]
+formatting = ["rustfmt", "prettier"]
+
+[agents]
+# 启用的 agents 类型
+enabled = ["architect", "domain", "platform", "ui", "test"]
+
+# 协作配置
+collaboration = "codegraph"
+communication = "structured_logs"
+task_assignment = "priority_queue"
+
+# Agents 特定配置
+[agents.architect]
+expertise = ["system_design", "performance", "security", "migration_strategy"]
+focus_modules = ["ARCHITECTURE.md", "MIGRATION.md", "crates/cachepal-core"]
+
+[agents.domain]
+expertise = ["business_logic", "risk_model", "safety_gates", "undo_mechanisms"]
+focus_modules = ["crates/cachepal-core/src/", "internal/core/"]
+
+[agents.platform]
+expertise = ["macos", "windows", "linux", "system_integration", "permissions"]
+focus_modules = ["src-tauri/src/system/", "src-tauri/src/platform/"]
+
+[agents.ui]
+expertise = ["frontend_integration", "type_safety", "event_system", "error_handling"]
+focus_modules = ["frontend/runtime/", "frontend/src/", "src-tauri/src/commands.rs"]
+
+[agents.test]
+expertise = ["unit_testing", "integration_testing", "security_audit", "performance_testing"]
+focus_modules = ["**/tests/", "**/*.spec.ts", "**/*.test.rs"]
+
+[quality_gates]
+# 代码质量门禁
+clippy_warnings_as_errors = true
+test_coverage_minimum = 80
+security_scan_required = true
+performance_baseline_required = true
+documentation_coverage = 70
+
+[code_review]
+required_approvals = 2
+automated_checks_first = true
+security_review_mandatory = true
+platform_review_required = true
+
+[migration]
+# 迁移策略配置
+strategy = "incremental_by_service"
+preserve_api_compatibility = true
+maintain_undo_capability = true
+validate_against_go_version = true
+
+# 迁移阶段配置
+phases = [
+    { name = "system_infrastructure", services = [] },
+    { name = "scanning_cleaning", services = ["TaskService", "DiskAnalysisService"] },
+    { name = "file_analysis", services = ["DuplicatesService", "LargeFilesService", "InstallerService"] },
+    { name = "system_maintenance", services = ["UninstallService", "PrivacyService", "StartupService"] },
+    { name = "ai_features", services = ["SkillsService", "AiExplainService", "AIAgentsService"] },
+    { name = "settings_ui", services = ["SettingsService", "UpdateService", "PanelService"] },
+]
+
+[monitoring]
+# 监控和日志配置
+log_level = "info"
+structured_logs = true
+performance_metrics = true
+error_tracking = true
+usage_analytics = false  # 需要用户同意
+
+[development]
+# 开发工作流配置
+auto_format_on_save = true
+run_tests_on_commit = true
+pre_commit_hooks = true
+ci_cd_integration = true
+codegraph_update_frequency = "on_commit"
+
+[paths]
+# 重要路径配置
+codegraph_data = ".codegraph/"
+documentation = "docs/"
+architecture_decisions = "docs/adr/"
+meeting_notes = ".meetings/"
+temporary_files = ".tmp/"
+build_output = "target/"
+frontend_dist = "frontend/dist/"
+tauri_bundle = "src-tauri/target/release/bundle/"

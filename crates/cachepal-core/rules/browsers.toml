@@ -1,0 +1,58 @@
+# Web browser caches.
+# All major browsers: contents-mode clears only the cache subdirs inside
+# each profile directory, leaving bookmarks/passwords/sessions untouched.
+# Chrome and Edge share a Chromium layout; Firefox is structurally different
+# so it gets its own rule here too.
+
+[[rules]]
+id = "chrome-cache"
+name = "Chrome browser cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+data_type = "cache"
+category = "browser"
+vendor = "chrome"
+apps = ["Google Chrome"]
+impact = "web cache; rebuilt on next visit, bookmarks/passwords/sessions unaffected"
+paths = [
+  "~/Library/Caches/Google/Chrome",
+  "~/.cache/google-chrome",
+  "~/AppData/Local/Google/Chrome/User Data/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "edge-cache"
+name = "Edge browser cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+data_type = "cache"
+category = "browser"
+vendor = "edge"
+apps = ["Microsoft Edge"]
+impact = "web cache; rebuilt on next visit"
+paths = [
+  "~/Library/Caches/Microsoft Edge",
+  "~/AppData/Local/Microsoft/Edge/User Data/Cache",
+]
+mode = "contents"
+
+[[rules]]
+id = "firefox-cache"
+name = "Firefox browser cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+data_type = "cache"
+category = "browser"
+vendor = "firefox"
+apps = ["Firefox"]
+impact = "browser cache2; rebuilt on next visit, profile/bookmarks/passwords unaffected"
+paths = [
+  "~/Library/Caches/Firefox",
+  "~/.cache/mozilla",
+  "~/AppData/Local/Mozilla/Firefox/Profiles/*/cache2",
+]
+mode = "contents"

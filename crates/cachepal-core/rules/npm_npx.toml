@@ -1,0 +1,17 @@
+# npm 的 npx 缓存（~/.npm/_npx）。与 npm-cache（_cacache）是不同目录，此前未覆盖。
+# 其中可能包含执行过的包及其传递依赖（含 install script），因此风险定为 regret，默认不勾选。
+
+[[rules]]
+id = "npm-npx-cache"
+name = "npx 临时安装的包"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "npm"
+data_type = "cache"
+impact = "npx 临时安装过的包及其依赖。删除后下次 npx 会重新下载"
+post_clean_hint = "npx <包名> 重新下载"
+impact_warning = "清理后，下次执行 npx 命令时需要重新下载对应包，可能会较慢或受网络影响。"
+paths = ["~/.npm/_npx"]
+mode = "contents"

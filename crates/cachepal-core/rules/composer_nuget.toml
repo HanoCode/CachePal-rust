@@ -1,0 +1,29 @@
+# PHP Composer 与 .NET NuGet 的全局包缓存。两者均可从网络重新获取，因此为 regret。
+
+[[rules]]
+id = "composer-cache"
+name = "Composer 包缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "composer"
+data_type = "cache"
+impact = "Composer 下载的 PHP 包。删除后下次安装需要重新下载"
+post_clean_hint = "composer install 重新下载"
+paths = ["~/.composer/cache", "~/.cache/composer"]
+mode = "contents"
+
+[[rules]]
+id = "nuget-packages"
+name = "NuGet 全局包缓存"
+risk = "regret"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "nuget"
+data_type = "cache"
+impact = "NuGet 下载的包。删除后下次还原需要重新下载（需联网）"
+post_clean_hint = "dotnet restore 重新下载包（需联网）"
+paths = ["~/.nuget/packages"]
+mode = "contents"

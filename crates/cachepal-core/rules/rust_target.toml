@@ -1,0 +1,39 @@
+# Rust 项目编译产物 target/。
+# 它分散在各个项目目录中，无法用固定路径描述，因此用 discover_* 字段在用户的代码目录下自动查找：
+# 找到含 Cargo.toml 的项目，再测量其 target/ 目录。路径不存在时自动跳过，装了 Rust 且有项目才会出现卡片。
+# 风险定为 confirm：删除后下次 cargo build 需要完整重新编译，耗时较长，因此默认不勾选。
+# 不同平台的常见代码目录不同，因此分成两条规则：macOS/Linux 与 Windows。
+
+[[rules]]
+id = "rust-target-unix"
+name = "Rust 项目编译产物 target/"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "Rust 项目的编译输出（调试与发布构建）。删除后下次构建需要完整重新编译，项目较大时耗时明显。不影响源码与 Cargo.toml"
+post_clean_hint = "cargo build（发布版用 cargo build --release）完整重新编译"
+mode = "whole"
+discover_roots = ["~/code", "~/Developer", "~/Documents/GitHub", "~/projects", "~/src", "~/dev"]
+discover_marker = "Cargo.toml"
+discover_subdir = "target"
+discover_depth = 6
+
+[[rules]]
+id = "rust-target-windows"
+name = "Rust 项目编译产物 target/"
+risk = "confirm"
+regenerable = true
+platforms = ["windows"]
+category = "devenv"
+vendor = "rust"
+data_type = "cache"
+impact = "Rust 项目的编译输出（调试与发布构建）。删除后下次构建需要完整重新编译，项目较大时耗时明显。不影响源码与 Cargo.toml"
+post_clean_hint = "cargo build（发布版用 cargo build --release）完整重新编译"
+mode = "whole"
+discover_roots = ["~/code", "~/source/repos", "~/Documents/GitHub", "~/projects", "~/src", "~/dev"]
+discover_marker = "Cargo.toml"
+discover_subdir = "target"
+discover_depth = 6

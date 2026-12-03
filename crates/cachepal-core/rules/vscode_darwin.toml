@@ -1,0 +1,15 @@
+# VS Code（macOS）缓存。只清理 Electron 缓存子目录，不触碰 User 设置、扩展与工作区状态。
+# Linux 的 VS Code 配置位于 ~/.config，属于全局受保护目录，因此不为 Linux 提供规则。
+
+[[rules]]
+id = "vscode-cache-darwin"
+name = "VS Code 缓存"
+risk = "safe"
+regenerable = true
+platforms = ["darwin"]
+category = "devtool"
+vendor = "vscode"
+data_type = "cache"
+impact = "编辑器渲染与代码缓存，下次启动自动重建，首次启动可能稍慢。不影响设置、扩展与工作区"
+paths = ["~/Library/Application Support/Code/Cache", "~/Library/Application Support/Code/CachedData", "~/Library/Application Support/Code/CachedExtensions", "~/Library/Application Support/Code/Code Cache", "~/Library/Application Support/Code/GPUCache"]
+mode = "contents"

@@ -1,0 +1,39 @@
+# Hugging Face Hub 缓存：模型权重与共享 blob 层。
+# 属于 measure_only：只测量并引导官方命令，永不按路径删除（见 DESIGN.md 与 rule.go 中 RiskMeasureOnly 的说明）。
+# 未完成下载的残留（*.incomplete）由下方 hf-incomplete 规则单独处理：可再生、风险 confirm。
+# 已完成的模型权重与共享 blob 层仍为 measure_only，永不按路径删除。
+
+[[rules]]
+id = "hf-hub-cache"
+name = "Hugging Face 模型缓存"
+risk = "measure_only"
+regenerable = false
+platforms = ["darwin", "linux", "windows"]
+category = "agent"
+vendor = "huggingface"
+data_type = "model"
+impact = "Hugging Face 下载的模型权重与共享 blob 层。体积大且重新下载成本高，仅测量，清理请在终端执行官方命令"
+rebuild_cost = "high"
+rebuild_cost_note = "重新下载数 GB 模型"
+requires_network = true
+shared = true
+post_clean_hint = "hf cache prune --dry-run 可先看将删除的快照"
+paths = ["~/.cache/huggingface"]
+mode = "contents"
+guide = ["hf", "cache", "prune"]
+
+# 未完成的下载残留。HF 下载中途中断时会留下 blobs/<hash>.incomplete；
+# 删除后下次下载会从头开始，不影响已完成的模型。
+# 仍受全局 keepRecentDays 约束：最近修改过的残留（可能是正在进行的下载）不会被推荐。
+[[rules]]
+id = "hf-incomplete"
+name = "Hugging Face 未完成下载残留"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "agent"
+vendor = "huggingface"
+data_type = "cache"
+impact = "中断的模型下载残留（*.incomplete）。删除后下次下载会重新开始，不影响已完成的模型"
+mode = "glob"
+paths = ["~/.cache/huggingface/hub/models--*/blobs/*.incomplete"]

@@ -1,0 +1,17 @@
+# npm package cache.
+# Uses npm's official CLI for cleanup so its own index and lock handling
+# stays correct. Paths are listed for size measurement only.
+
+[[rules]]
+id = "npm-cache"
+name = "npm cache"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "npm"
+data_type = "cache"
+impact = "npm package cache; safe to clear, packages re-download on demand"
+post_clean_hint = "npm install 时按需重新下载"
+command = ["npm", "cache", "clean", "--force"]
+paths = ["~/.npm/_cacache"]

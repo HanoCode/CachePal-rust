@@ -1,0 +1,112 @@
+# AI coding agents and local model runtimes.
+#
+# The critical rule: "session" data is NOT garbage. Sessions hold conversation
+# history and context the user may want. Only cache/log/data-type targets are
+# eligible for cleanup, and they default to "optional" (not auto-selected).
+# Model weights (data_type = "model") are measure_only — large but expensive to
+# re-download, so never auto-deleted.
+#
+# Each agent file below separates its own session dir (protected) from its
+# cache/log dir (cleanable).
+#
+# NOTE: TOML ordering matters. Root-level keys like "protected" must appear
+# BEFORE any [[rules]] table, otherwise they get parsed as fields of the last
+# rule. This file places "protected" at the top for that reason.
+
+# Agent-specific protected paths: config/session dirs and key files that must
+# never be deleted, even by a buggy rule. Merged and deduplicated with _shared.toml's
+# global list. These are hard-protect paths — always denied regardless of recency/reserve.
+#
+# ~.claude/projects and ~.codex/sessions are NOT here anymore.
+# They are governed by agent_deep.toml's needs_opt_in + reserve window + trash-first
+# deletion three-tier protection (see agent_deep.toml). Only the absolute
+# minimum config/credential basenames remain hard-protected.
+
+# Claude Code：只硬保护配置与凭据。会话/快照/旧版本不再整体保护，
+# 改由 agent_deep.toml 的 needs_opt_in + 保留窗口 + 回收站三层保护。
+# logs 子目录由规则可清理，因此不能整体保护 ~/.claude。
+# .credentials.json 另由 safety.ProtectedNames 按 basename 强制保护。
+protected = [
+  # Claude Code：只硬保护配置与凭据
+  "~/.claude/settings.json",
+  "~/.claude/settings.json.bak",
+  "~/.claude/keybindings.json",
+  "~/.claude.json",
+  # Codex：配置、状态数据库与用户主动归档的会话硬保护。
+  # sessions/ 与 session_index.jsonl 由 agent_deep.toml 的 cohort 规则管理。
+  "~/.codex/config.toml",
+  "~/.codex/auth.json",
+  "~/.codex/*.sqlite",
+  "~/.codex/*.sqlite-shm",
+  "~/.codex/*.sqlite-wal",
+  "~/.codex/archived_sessions",
+  # Ollama 的服务端私钥受保护；模型目录 ~/.ollama/models 不在保护范围内，
+  # 由 measure_only 规则只读测量，且结构上不可选。
+  "~/.ollama/id_ed25519",
+  "~/.ollama/id_ed25519.pub",
+]
+
+# ---- Claude Code ----
+# Sessions and configuration live under ~/.claude; logs are regenerable.
+# ~/.claude/projects 和 ~/.claude/sessions 现在由 agent_deep.toml 的
+# needs_opt_in + 24h 保留窗口 + 回收站三层保护管理，默认不预选。
+#
+# 同理，~.codex/sessions 由 agent_deep.toml 管理。
+#
+# 要启用这些规则，请在设置中打开 "agentDeepClean"，或在扫描时显式勾选。
+# 启用后，每条规则默认均未勾选（risk sensitive/遗憾/确认），
+# 并受 24h 最近使用守卫 + 先移入回收站 + 显式开关 约束。
+
+[[rules]]
+id = "agent-claude-logs"
+name = "Claude Code logs"
+risk = "sensitive"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "agent"
+vendor = "claude"
+data_type = "log"
+impact = "session logs; safe to delete but may contain history you want to keep. Sessions themselves are untouched"
+paths = ["~/.claude/logs"]
+mode = "contents"
+
+# ---- Codex ----
+# ~/.codex holds config and session data (protected); cache is regenerable.
+
+[[rules]]
+id = "agent-codex-cache"
+name = "Codex runtime cache"
+risk = "sensitive"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "agent"
+vendor = "codex"
+data_type = "cache"
+impact = "runtime cache; regenerated on next run. Session/config data under ~/.codex is protected"
+paths = ["~/.codex/cache"]
+mode = "contents"
+
+# ---- Ollama (local model runtime) ----
+# Model weights are measure_only: selectable only after a separate second
+# confirmation, always trash-first; Guide shows `ollama rm` as the recommended
+# official alternative.
+
+[[rules]]
+id = "ollama-models"
+name = "Ollama local models"
+risk = "measure_only"
+regenerable = false
+platforms = ["darwin", "linux", "windows"]
+category = "agent"
+vendor = "ollama"
+data_type = "model"
+impact = "local LLM weights; large but re-downloadable. Shown for awareness, never auto-deleted"
+rebuild_cost = "high"
+rebuild_cost_note = "重新下载数 GB 模型权重"
+requires_network = true
+shared = true
+post_clean_hint = "ollama list 查看 tag，ollama rm <tag> 为官方移除方式"
+paths = ["~/.ollama/models"]
+mode = "contents"
+# 展示给用户的官方命令（argv 数组，CachePal 永不执行）。模型名由用户在终端自行补充。
+guide = ["ollama", "rm"]

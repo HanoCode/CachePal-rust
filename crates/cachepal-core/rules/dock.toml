@@ -1,0 +1,69 @@
+# macOS 诊断性修复入口（design-baseline §3.7 / §7.6，P0-4）。
+#
+# 定位是「解决图标空白 / 预览异常 / 布局错乱」，不是空间清理：
+# category = diagnostic 在 UI 中独立于空间清理分组，默认关闭扫描分类。
+# 不承诺释放大量空间；每项写明清理后的重建动作。
+
+[[rules]]
+id = "dock-iconcache"
+name = "Dock 图标缓存"
+risk = "safe"
+regenerable = true
+platforms = ["darwin"]
+category = "diagnostic"
+vendor = "apple"
+data_type = "cache"
+kind = "cache"
+impact = "com.apple.dock.iconcache 图标缓存。删除后 killall Dock 自动重建，用于修复图标空白/显示异常；不承诺释放空间"
+rebuild_cost = "low"
+post_clean_hint = "killall Dock"
+paths = ["~/Library/Caches/com.apple.dock.iconcache"]
+mode = "whole"
+
+[[rules]]
+id = "dock-layout-db"
+name = "Dock 与 Launchpad 布局数据库"
+risk = "confirm"
+regenerable = false
+platforms = ["darwin"]
+category = "diagnostic"
+vendor = "apple"
+data_type = "other"
+kind = "other"
+impact = "Dock 与 Launchpad 的图标布局数据库。删除后 Launchpad 图标布局将重置，仅用于诊断布局异常，默认不勾选"
+rebuild_cost = "low"
+post_clean_hint = "删除后重新启动 Dock 或注销登录以重建布局数据库"
+paths = ["~/Library/Application Support/Dock/*.db"]
+mode = "glob"
+
+[[rules]]
+id = "quicklook-cache"
+name = "QuickLook 预览缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "diagnostic"
+vendor = "apple"
+data_type = "cache"
+kind = "cache"
+impact = "QuickLook 预览缩略图缓存。删除后预览异常时会自动重建，可用 qlmanage -r 主动刷新；不承诺释放空间"
+rebuild_cost = "low"
+post_clean_hint = "qlmanage -r 刷新预览生成器"
+paths = ["~/Library/Caches/QuickLook"]
+mode = "contents"
+
+[[rules]]
+id = "font-cache"
+name = "字体服务缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "diagnostic"
+vendor = "apple"
+data_type = "cache"
+kind = "cache"
+impact = "macOS 字体服务缓存。删除后字体列表异常时会自动重建，不承诺释放空间"
+rebuild_cost = "low"
+post_clean_hint = "重启应用或注销登录后字体缓存自动重建"
+paths = ["~/Library/Caches/com.apple.ATS"]
+mode = "contents"

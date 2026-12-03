@@ -1,0 +1,54 @@
+# 游戏类缓存。只指向平台和游戏的缓存/着色器目录，不触碰游戏本体与存档。
+# risk=confirm：默认不勾选，由用户逐项确认。路径不存在时扫描器自动跳过。
+
+[[rules]]
+id = "steam-shadercache"
+name = "Steam 着色器缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "game"
+vendor = "steam"
+data_type = "cache"
+impact = "Steam 着色器预编译缓存，删除后首次启动游戏可能稍慢；不影响已安装游戏与存档"
+paths = ["~/Library/Application Support/Steam/steamapps/shadercache"]
+mode = "contents"
+
+[[rules]]
+id = "steam-client-cache"
+name = "Steam 客户端缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "game"
+vendor = "steam"
+data_type = "cache"
+impact = "Steam 客户端临时缓存，不影响账号与游戏库"
+paths = ["~/Library/Caches/com.valvesoftware.steam"]
+mode = "contents"
+
+[[rules]]
+id = "epic-cache"
+name = "Epic 启动器缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "game"
+vendor = "epic"
+data_type = "cache"
+impact = "Epic 启动器临时缓存，不影响账号与已安装游戏"
+paths = ["~/Library/Caches/com.epicgames.EpicGamesLauncher"]
+mode = "contents"
+
+[[rules]]
+id = "battlenet-cache"
+name = "战网客户端缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "game"
+vendor = "battlenet"
+data_type = "cache"
+impact = "战网客户端临时缓存，不影响账号与已安装游戏"
+paths = ["~/Library/Application Support/Battle.net/Cache"]
+mode = "contents"

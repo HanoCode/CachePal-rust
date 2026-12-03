@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- CachePal 图标主形：C 字 + 负空间层叠存储块 + 开口火花 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f59a3e"/>
+      <stop offset="1" stop-color="#e8720c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 圆角方形底（Apple 风格） -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- C 字：开口朝右，圆头笔画 -->
+  <path d="M 346 363.3 A 140 140 0 1 1 346 148.7"
+        fill="none" stroke="#ffffff" stroke-width="72" stroke-linecap="round"/>
+
+  <!-- 负空间层叠存储块：自上而下渐隐，暗示“正在被清走” -->
+  <rect x="181" y="196" width="150" height="28" rx="14" fill="#ffffff"/>
+  <rect x="197" y="242" width="118" height="28" rx="14" fill="#ffffff" opacity="0.62"/>
+  <rect x="213" y="288" width="86"  height="28" rx="14" fill="#ffffff" opacity="0.32"/>
+
+  <!-- 开口火花：清理完成的一点 -->
+  <path d="M 398 226 C 402 246 406 250 426 256 C 406 262 402 266 398 286 C 394 266 390 262 370 256 C 390 250 394 246 398 226 Z"
+        fill="#ffffff"/>
+</svg>

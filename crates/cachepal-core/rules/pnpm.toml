@@ -1,0 +1,16 @@
+# pnpm 内容寻址仓库。pnpm store prune 只删除未被任何项目引用的包，因此可作为 safe。
+
+[[rules]]
+id = "pnpm-store"
+name = "pnpm 包仓库（未引用部分）"
+risk = "safe"
+regenerable = true
+platforms = ["darwin", "linux", "windows"]
+category = "devenv"
+vendor = "pnpm"
+data_type = "cache"
+impact = "pnpm 全局仓库。执行官方 prune 只移除没有任何项目引用的包，仍被使用的包保留"
+post_clean_hint = "pnpm install 重新下载；pnpm store prune 只清理未引用包"
+command = ["pnpm", "store", "prune"]
+paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store", "~/.pnpm-store", "~/AppData/Local/pnpm/store"]
+mode = "contents"

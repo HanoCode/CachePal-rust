@@ -1,0 +1,1492 @@
+# CachePal 源码完整目录树（git 跟踪文件）
+
+来源：`/Users/bws/code/github/CachePal`，快照时间 2026-12-03。
+跟踪文件总数：1325。生成命令：`git ls-files`。
+
+```text
+(root)/
+  .gitignore
+  AGENTS.md
+  CODEBUDDY.md
+  DESIGN.md
+  MEMORY.md
+  README.md
+  Taskfile.yml
+  comparison_puremac_vs_cachepal.md
+  design-ai-analyze-plan.md
+  design-ai-analyze-summary.md
+  design-cachepal-dashboard.html
+  go.mod
+  go.sum
+  largefiles.test
+  main.go
+  todo.md
+  website_pill_tabs.html
+.cursor/rules/
+  codegraph.mdc
+.github/workflows/
+  release.yml
+.workbuddy/memory/
+  2026-11-30.md
+  2026-12-01.md
+  2026-12-02.md
+  2026-12-03.md
+.zcode/plans/
+  plan-sess_1a000421-d134-45ee-b88c-e793fe97de75.md
+  plan-sess_4c6b7c5e-21fa-49a7-9af8-bce485dff7b6.md
+  plan-sess_c3e6f036-6ad9-4bd9-a0e3-83478786edc9.md
+brand/
+  cachepal-mark.svg
+  logo-preview.html
+build/
+  Taskfile.yml
+  appicon.png
+  config.yml
+build/android/
+  Taskfile.yml
+  build.gradle
+  gradle.properties
+  gradlew
+  gradlew.bat
+  main_android.go
+  settings.gradle
+build/android/app/
+  build.gradle
+  proguard-rules.pro
+build/android/app/src/main/
+  AndroidManifest.xml
+build/android/app/src/main/java/com/wails/app/
+  MainActivity.java
+  WailsBridge.java
+  WailsForegroundService.java
+  WailsJSBridge.java
+  WailsPathHandler.java
+build/android/app/src/main/res/layout/
+  activity_main.xml
+build/android/app/src/main/res/mipmap-hdpi/
+  ic_launcher.png
+  ic_launcher_round.png
+build/android/app/src/main/res/mipmap-mdpi/
+  ic_launcher.png
+  ic_launcher_round.png
+build/android/app/src/main/res/mipmap-xhdpi/
+  ic_launcher.png
+  ic_launcher_round.png
+build/android/app/src/main/res/mipmap-xxhdpi/
+  ic_launcher.png
+  ic_launcher_round.png
+build/android/app/src/main/res/mipmap-xxxhdpi/
+  ic_launcher.png
+  ic_launcher_round.png
+build/android/app/src/main/res/values/
+  colors.xml
+  strings.xml
+  themes.xml
+build/android/app/src/main/res/xml/
+  file_paths.xml
+build/android/gradle/wrapper/
+  gradle-wrapper.jar
+  gradle-wrapper.properties
+build/android/scripts/deps/
+  install_deps.go
+build/appicon.icon/
+  icon.json
+build/appicon.icon/Assets/
+  wails_icon_vector.svg
+build/darwin/
+  Assets.car
+  Info.dev.plist
+  Info.plist
+  Taskfile.yml
+  dmg-background.png
+  dmg-file-icon.icns
+  dmg-file-icon.png
+  icons.icns
+build/docker/
+  Dockerfile.cross
+  Dockerfile.server
+build/ios/
+  Assets.xcassets
+  Info.dev.plist
+  Info.plist
+  LaunchScreen.storyboard
+  Taskfile.yml
+  app_options_default.go
+  app_options_ios.go
+  entitlements.plist
+  icon.png
+  main.m
+  main_ios.go
+  project.pbxproj
+build/ios/scripts/deps/
+  install_deps.go
+build/linux/
+  Taskfile.yml
+  desktop
+build/linux/appimage/
+  build.sh
+build/linux/nfpm/
+  nfpm.yaml
+build/linux/nfpm/scripts/
+  postinstall.sh
+  postremove.sh
+  preinstall.sh
+  preremove.sh
+build/windows/
+  Taskfile.yml
+  icon.ico
+  info.json
+  wails.exe.manifest
+build/windows/msix/
+  app_manifest.xml
+  template.xml
+build/windows/nsis/
+  project.nsi
+  wails_tools.nsh
+cmd/cachepal/
+  main.go
+docs/
+  architecture.md
+  attribution.md
+  component-api.md
+  design-baseline.md
+  development.md
+  implementation-checklist.md
+  integration-plan.md
+  mcp.md
+  performance.md
+  product-review-2026-12.md
+  project-overview.md
+  project-purge.md
+  rule-lint.md
+  rule-stats.md
+  rule-store-api.md
+  scan-optimizations.md
+  sysmaint-design.md
+  update-api.md
+  user-guide.md
+  vibe-coding-integration-design.md
+frontend/
+  .npmrc
+  Inter Font License.txt
+  index.html
+  package-lock.json
+  package.json
+  tsconfig.json
+  vite.config.ts
+frontend/dist_verify_categories/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_categories/assets/
+  index-CyKsMc6a.js
+  index-yszKhq7I.css
+frontend/dist_verify_categories/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_copyfix/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_copyfix/assets/
+  index-DFkVkTEP.js
+  index-ynY-chTQ.css
+frontend/dist_verify_copyfix/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_copyfix2/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_copyfix2/assets/
+  index-CGxOORPe.js
+  index-DzcFfFE9.css
+frontend/dist_verify_copyfix2/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_defaults2/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_defaults2/assets/
+  index-BhGuFJdT.js
+  index-DzcFfFE9.css
+frontend/dist_verify_defaults2/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_dialog/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_dialog/assets/
+  index-B27nOf24.js
+  index-Dlrni18R.css
+frontend/dist_verify_dialog/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_dialog2/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_dialog2/assets/
+  index-G71zDo6-.css
+  index-IZM7rN_p.js
+frontend/dist_verify_dialog2/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_fade/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_fade/assets/
+  index-BLMmD2Vk.js
+  index-mvo2FzJ7.css
+frontend/dist_verify_fade/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_fade2/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_fade2/assets/
+  index-DM7smjhA.js
+  index-DqIWGqg9.css
+frontend/dist_verify_fade2/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_header/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_header/assets/
+  index-BXrKMgMp.js
+  index-G71zDo6-.css
+frontend/dist_verify_header/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_header2/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_header2/assets/
+  index-DmzPpkgD.js
+  index-G71zDo6-.css
+frontend/dist_verify_header2/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_measure_select/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_measure_select/assets/
+  index-BMgltiTQ.js
+  index-COKR38KC.css
+frontend/dist_verify_measure_select/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/dist_verify_scope/
+  Inter-Medium.ttf
+  favicon.svg
+  index.html
+  react.svg
+  wails.png
+frontend/dist_verify_scope/assets/
+  index-DzcFfFE9.css
+  index-ijZDhz57.js
+frontend/dist_verify_scope/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/public/
+  Inter-Medium.ttf
+  favicon.svg
+  react.svg
+  wails.png
+frontend/public/logos/
+  apple.svg
+  arch.svg
+  baidunetdisk.svg
+  battlenet.svg
+  bun.svg
+  canonical.svg
+  chrome.svg
+  claude.svg
+  cocoapods.svg
+  codebuddy.svg
+  codex.svg
+  composer.svg
+  copilot.svg
+  cursor.svg
+  debian.svg
+  dingtalk.svg
+  discord.svg
+  edge.svg
+  epic.svg
+  firefox.svg
+  flatpak.svg
+  go.svg
+  gradle.svg
+  homebrew.svg
+  huggingface.svg
+  jetbrains.svg
+  lark.svg
+  llamacpp.svg
+  lmstudio.svg
+  maven.svg
+  microsoft.svg
+  mypy.svg
+  nextjs.svg
+  node.svg
+  npm.svg
+  nuget.svg
+  nuxt.svg
+  ollama.svg
+  omlx.svg
+  opencode.svg
+  parcel.svg
+  pip.svg
+  pnpm.svg
+  poetry.svg
+  pytest.svg
+  pytorch.svg
+  qoder.svg
+  qq.svg
+  redhat.svg
+  ruff.svg
+  rust.svg
+  sccache.svg
+  slack.svg
+  steam.svg
+  suse.svg
+  systemd.svg
+  telegram.svg
+  thunder.svg
+  turborepo.svg
+  uv.svg
+  vite.svg
+  vscode.svg
+  wechat.svg
+  wecom.svg
+  whisper.svg
+  workbuddy.svg
+  wps.svg
+  xcode.svg
+  yarn.svg
+frontend/public/qr/
+  alipay.png
+  qq-group.png
+  wechat-official.png
+  wechat-pay.png
+frontend/scripts/
+  test-performance.mjs
+frontend/src/
+  main.tsx
+  vite-env.d.ts
+frontend/src/app/
+  App.tsx
+frontend/src/assets/
+  mascot-full.png
+  mascot.png
+frontend/src/assets/agents/
+  antigravity.svg
+  claude.svg
+  codebuddy.svg
+  codex.svg
+  crush.png
+  cursor.svg
+  droid.svg
+  gemini.svg
+  goose.svg
+  jcode.svg
+  minimax.svg
+  opencode.svg
+  qoder.svg
+  trae.svg
+  vscode.svg
+  windsurf.svg
+  workbuddy.svg
+  zcode.png
+frontend/src/assets/agents/site/
+  10web.webp
+  adalo.webp
+  agent-development-kit.webp
+  ai-qa-agent.webp
+  aider.webp
+  airtable.webp
+  airuncode.png
+  amazon-bedrock.webp
+  amazon-q-developer.webp
+  amazon-sagemaker.webp
+  amp-code.webp
+  anchor-browser.png
+  anthropic-console.webp
+  antigravity-cli.webp
+  anygen.webp
+  anyscale.webp
+  anythingllm.webp
+  apimart.png
+  appian.webp
+  appsheet.webp
+  appsmith.webp
+  augment.webp
+  autogen.webp
+  aximo.webp
+  azure-ai-foundry.webp
+  base44.webp
+  baserow.webp
+  baseten.webp
+  bb-ide.webp
+  beautiful-ai.webp
+  berd.png
+  blackbox-ai.webp
+  blaxel.webp
+  bolt-diy.webp
+  bolt-new.webp
+  browser-use.png
+  browserbase.png
+  bubble.webp
+  budibase.webp
+  builder-io.webp
+  canva-ai.webp
+  cerebras-inference.webp
+  cerebrium.webp
+  cindy-agent.png
+  claude-code.webp
+  claude-cowork.webp
+  cline.webp
+  cloud-run.webp
+  coda.webp
+  codeanywhere.webp
+  codearts-agent.png
+  codedex.webp
+  coder.webp
+  coderabbit.png
+  codesandbox.webp
+  codex-cli.webp
+  codexbar.webp
+  coldtea.png
+  comate-ai-ide.webp
+  conductor.webp
+  contentful.webp
+  continue.webp
+  cortex-ai-ide.webp
+  create.webp
+  crewai.webp
+  croli.png
+  cue.webp
+  cursor.webp
+  daytona.webp
+  deepseek-harness.png
+  delta.webp
+  devin.webp
+  devpod.webp
+  docx-cli.webp
+  draftbit.webp
+  dspy.webp
+  duda.webp
+  dyad.png
+  e2b.webp
+  eclipse-che.webp
+  eino.webp
+  emergent.webp
+  factory.webp
+  fal-ai.webp
+  famous-ai.webp
+  figma-make.webp
+  fireworks-ai.webp
+  floot-mcp.svg
+  flowstep.webp
+  flutterflow.webp
+  fly-io.webp
+  framer.webp
+  fx.png
+  gamma.webp
+  gemini-cli.webp
+  gemini-code-assist.webp
+  genspark.webp
+  gitbot.webp
+  github-codespaces.webp
+  github-copilot-coding-agent.webp
+  github-copilot.webp
+  gitnexus.png
+  gitpod.webp
+  glide.webp
+  google-antigravity.webp
+  goose.png
+  grok-build.webp
+  groqcloud.webp
+  guidance.webp
+  harden-aif.png
+  haystack.webp
+  heroku.webp
+  hostinger-website-builder.webp
+  hugging-face-inference-endpoints.webp
+  hugging-face.webp
+  hygraph.webp
+  hyperbrowser.png
+  hyperprobe.png
+  inscode.png
+  instructor.webp
+  invoke.png
+  jcode.webp
+  jetbrains-ai.webp
+  jev.webp
+  joycode.png
+  jules.svg
+  junie.png
+  kane-cli.webp
+  kernel.png
+  kilo-code.gif
+  kimi-code.webp
+  kimi-work.webp
+  kiro.webp
+  kirocrew.png
+  kit-by-speakeasy.png
+  kromio.webp
+  langchain.webp
+  langchaingo.webp
+  langgraph.webp
+  llamaindex.webp
+  lovable.webp
+  magic-patterns.webp
+  manus.webp
+  manyagents.webp
+  mastra-factory.png
+  mem-ai.webp
+  mendix.webp
+  microsoft-agent-framework.webp
+  microsoft-power-apps.webp
+  midscene-js.webp
+  mimo-code.png
+  mistral-vibe.png
+  modal.webp
+  momentic.webp
+  muse-code.png
+  newly.webp
+  nimbalyst.webp
+  nocodb.webp
+  northflank.webp
+  notte.png
+  nous-research.webp
+  obscura.png
+  oh-my-pi.webp
+  openai-agents-sdk.webp
+  openclaw.webp
+  opencode.webp
+  openhands.webp
+  openmausbot.png
+  openrouter.webp
+  orca-ai.webp
+  orchids-ai.webp
+  outsystems.webp
+  parallel-code.webp
+  payload-cms.webp
+  pearai.png
+  pega-platform.webp
+  pi-jev.webp
+  pi.webp
+  plasmic.webp
+  playwright.webp
+  plugthis.webp
+  plus-ai.webp
+  ponytail.png
+  port22.png
+  pr-lens.png
+  prismic.webp
+  pycharm.webp
+  pydantic-ai.webp
+  qoder.webp
+  qodo.png
+  qwen-code.webp
+  railway-cli.webp
+  rapidnative.webp
+  remix-ide.webp
+  render.webp
+  replicate.webp
+  replit-ai.webp
+  retool.webp
+  roo-code.webp
+  rork.png
+  runpod.webp
+  salesforce-platform.webp
+  same-new.webp
+  sanity.webp
+  semantic-kernel.webp
+  servicenow-app-engine.webp
+  shopify-ai.ico
+  skydive.png
+  slack-code.png
+  softr.webp
+  sourcegraph-cody.webp
+  spur.webp
+  squarespace.webp
+  stackblitz.webp
+  stacker.svg
+  steel.png
+  stitch-ai.webp
+  storyblok.webp
+  strapi.webp
+  supabase.webp
+  superblocks.webp
+  supermaven.webp
+  superset.webp
+  sweep-ai.webp
+  switch-by-flint-ai.png
+  t3-code.png
+  tabnine.webp
+  tactic-remote.png
+  tempo.webp
+  testdriver.webp
+  theia-ide.webp
+  thunkable.webp
+  together-ai.webp
+  tome-app-ai.webp
+  tooljet.webp
+  trae.webp
+  typesafe-ai.webp
+  ui-bakery.webp
+  uizard.webp
+  unbounce.webp
+  unstoppable-ai.webp
+  ux-pilot.webp
+  v0.webp
+  vercel-sandbox.webp
+  vercel.webp
+  vertex-ai.webp
+  vibe-kanban.webp
+  visual-studio-code.webp
+  void.webp
+  vs-code-remote-development.webp
+  vscodium.svg
+  warp-agent-cli.webp
+  warp.webp
+  webflow.webp
+  webiny.webp
+  webstudio.webp
+  weebly.webp
+  weweb.webp
+  windsurf.webp
+  wix-studio.png
+  wordpress-ai.png
+  workbuddy.webp
+  xano.webp
+  zapier-interfaces.webp
+  zcode.webp
+  zed-ai.webp
+  zerostep.webp
+frontend/src/assets/icons/
+  github-icon-1.svg
+  tencent-qq.svg
+  wechat-logo-1.svg
+frontend/src/components/
+  AIAnalysisModal.tsx
+  AIChatButton.tsx
+  AboutModal.tsx
+  AttributionCard.tsx
+  BrandMark.tsx
+  BreadcrumbBack.tsx
+  Button.tsx
+  CommandPalette.tsx
+  CommunityModal.tsx
+  CustomScanDialog.tsx
+  DiskMeterCard.tsx
+  Drawer.tsx
+  EmptyState.tsx
+  ErrorBoundary.tsx
+  FdaNotice.tsx
+  FileArchiveCard.tsx
+  FileScanIntro.tsx
+  FileScanModeDialogs.tsx
+  GuideModal.tsx
+  HealthSummaryCard.tsx
+  Hint.tsx
+  HubScanningState.tsx
+  Modal.tsx
+  ModelPriceModal.tsx
+  OperationResultDetails.tsx
+  PageShell.tsx
+  ProcessDiagnosticsCard.tsx
+  ProgressBar.tsx
+  RecoveryNotice.tsx
+  ResultWorkspace.tsx
+  ScanCoverageNotice.tsx
+  ScanState.tsx
+  SelectionBar.tsx
+  SettingsModal.tsx
+  SizeText.tsx
+  SkillCatalogModal.tsx
+  SkillHistoryModal.tsx
+  SourceCard.tsx
+  StartupSplash.tsx
+  StatCards.tsx
+  SystemStatusPanel.tsx
+  TargetSpacePicker.tsx
+  TaskProgressPanel.tsx
+  TimeBucketChart.tsx
+  Toast.tsx
+  ToolPageShell.tsx
+  TrayPanel.tsx
+  TrendCard.tsx
+  TriStateCheckbox.tsx
+  UnderlineTabs.tsx
+  UnifiedScanProgress.tsx
+  UpdateDialog.tsx
+  VirtualList.tsx
+  controls.tsx
+  pills.tsx
+  ux-pill-tabs.tsx
+frontend/src/components/icons/
+  SocialIcons.tsx
+frontend/src/hooks/
+  useAppUpdates.ts
+frontend/src/lib/
+  clipboard.ts
+  customCleanup.ts
+  format.ts
+  i18n.ts
+  links.ts
+  mouseHaloEffect.ts
+  selectionKeys.ts
+  siteInfo.ts
+  theme.ts
+  useScrollFade.ts
+  vendors.ts
+frontend/src/lib/diskanalysis/
+  treemap.ts
+frontend/src/services/
+  api.ts
+  types.ts
+  types.ts.backup
+  update.ts
+frontend/src/stores/
+  aiAgentsStore.ts
+  aiAnalysisStore.ts
+  childStore.ts
+  diskAnalysisStore.ts
+  projectsScanStore.ts
+  scanStore.ts
+  selectionStore.ts
+  settingsStore.ts
+  skillsStore.ts
+  systemStatusStore.ts
+  taskStore.ts
+  toastStore.ts
+  updateStore.ts
+frontend/src/styles/
+  globals.css
+  tokens.css
+frontend/src/views/
+  AiHubView.tsx
+  AiUsageView.tsx
+  AppManagementView.tsx
+  AppUpdatesView.tsx
+  CacheHub.tsx
+  CleanWorkbenchView.tsx
+  ContextMenuView.tsx
+  Dashboard.tsx
+  DiskAnalysisView.tsx
+  DuplicatesView.tsx
+  HistoryView.tsx
+  HomeView.tsx
+  InstallerView.tsx
+  LargeFilesView.tsx
+  PrivacyView.tsx
+  ProcessView.tsx
+  ProjectsView.tsx
+  QuarantineView.tsx
+  RegistryView.tsx
+  ResiduesView.tsx
+  RuleStoreView.tsx
+  SettingsView.tsx
+  SkillsView.tsx
+  SlimView.tsx
+  SourceDetail.tsx
+  StartupView.tsx
+  SystemMaintenanceView.tsx
+  SystemOptimizationView.tsx
+  SystemOverview.tsx
+  UninstallView.tsx
+internal/app/
+  app.go
+  navigation.go
+  navigation_test.go
+  panel_service.go
+  session_bus_linux.go
+  session_bus_other.go
+  single_instance.go
+  tray.png
+  tray_menu.go
+  tray_menu_test.go
+internal/app/tray_frames/
+  frame_00.png
+  frame_01.png
+  frame_02.png
+  frame_03.png
+  frame_04.png
+  frame_05.png
+  frame_06.png
+  frame_07.png
+internal/cli/
+  attribution.go
+  cli.go
+  cli_scope_test.go
+  cli_test.go
+  fileclean.go
+  mcp.go
+  projects.go
+  rules.go
+internal/core/aiagent/
+  aiagent.go
+  aiagent_test.go
+  catalog.go
+  catalog_logos.go
+  local_logos.go
+internal/core/aicost/
+  aicost.go
+  aicost_test.go
+internal/core/aimodels/
+  aimodels.go
+internal/core/appcatalog/
+  appcatalog_test.go
+  catalog.go
+  clean.go
+  curated.go
+  describe.go
+  embed.go
+  match.go
+  model.go
+  testmain_test.go
+internal/core/appcatalog/data/
+  catalog.json.gz
+  catalog.json.gz.sha256
+  zh-cache.json
+internal/core/archive/
+  archive.go
+  archive_test.go
+  generic.go
+internal/core/attribution/
+  attribution.go
+  attribution_test.go
+internal/core/clean/
+  clean.go
+  clean_test.go
+  command.go
+  command_test.go
+  hook.go
+  hook_test.go
+  journal.go
+  journal_append_test.go
+  journal_test.go
+internal/core/customcleanup/
+  customcleanup_test.go
+  dev_unix.go
+  dev_windows.go
+  rules.go
+  scan.go
+internal/core/dirindex/
+  index.go
+  index_test.go
+  path_index_test.go
+  watcher.go
+  watcher_darwin.go
+  watcher_fallback.go
+  watcher_linux.go
+  watcher_windows.go
+internal/core/diskanalysis/
+  incremental.go
+  optimization_test.go
+  optimized_scanner_simple.go
+  performance_test.go
+  quick.go
+  quick_darwin.go
+  quick_other.go
+  reveal.go
+  reveal_darwin.go
+  reveal_other.go
+  reveal_windows.go
+  scan.go
+  scan_optimizer.go
+  scan_test.go
+  session.go
+  shallow.go
+  shallow_test.go
+  smart_cache_scanner.go
+  snapshot.go
+  stat_unix.go
+  stat_windows.go
+  store.go
+  systools_darwin.go
+  systools_windows.go
+  volumes.go
+  volumes_darwin.go
+  volumes_linux.go
+  volumes_other.go
+  volumes_windows.go
+internal/core/diskusage/
+  diskusage.go
+  diskusage_test.go
+  dupes.go
+  probe_darwin.go
+  probe_other.go
+  probe_windows.go
+internal/core/duplicates/
+  dev_unix.go
+  dev_windows.go
+  duplicates.go
+  duplicates_test.go
+  hashcache.go
+  performance_test.go
+internal/core/elevate/
+  elevate.go
+  elevate_test.go
+  run_darwin.go
+  run_linux.go
+  run_other.go
+  run_windows.go
+internal/core/engine/
+  engine.go
+internal/core/executil/
+  executil.go
+  executil_test.go
+internal/core/explain/
+  endpoint.go
+  endpoint_test.go
+  explain.go
+  explain_test.go
+  prompt_snapshot_test.go
+  startup.go
+  startup_test.go
+  stream.go
+  stream_test.go
+  summary.go
+  system_analysis.go
+  system_analysis_service.go
+  template.go
+  template_test.go
+internal/core/extras/
+  extras.go
+  extras_test.go
+  residue.go
+internal/core/fda/
+  detect_darwin.go
+  detect_other.go
+  fda.go
+internal/core/gate/
+  gate.go
+  gate_test.go
+  metrics_unix.go
+  metrics_windows.go
+  proc_linux.go
+  proc_other.go
+  sample_test.go
+internal/core/gitstate/
+  gitstate.go
+  gitstate_test.go
+internal/core/guard/
+  agent.go
+  guard.go
+  guard_test.go
+  process.go
+  process_unix.go
+  process_windows.go
+internal/core/identity/
+  ctime_darwin.go
+  ctime_linux.go
+  identity.go
+  identity_test.go
+  identity_unix.go
+  identity_windows.go
+internal/core/installer/
+  installer.go
+  installer_test.go
+internal/core/largefiles/
+  benchmark_test.go
+  dev_unix.go
+  dev_windows.go
+  largefiles.go
+  largefiles_test.go
+  samefs_test.go
+  spotlight_darwin.go
+  spotlight_other.go
+internal/core/openpath/
+  openpath.go
+  openpath_darwin.go
+  openpath_linux.go
+  openpath_unix.go
+  openpath_windows.go
+internal/core/procmon/
+  procmon.go
+  procmon_test.go
+  snapshot_unix.go
+  snapshot_windows.go
+internal/core/projects/
+  projects.go
+  projects_test.go
+  purge.go
+internal/core/quarantine/
+  manifest.go
+  plan.go
+  store.go
+  xdev_unix.go
+  xdev_windows.go
+internal/core/refcheck/
+  configrefs.go
+  configrefs_test.go
+  refcheck.go
+  refcheck_test.go
+internal/core/rule/
+  builtin_coverage_test.go
+  cache_test.go
+  clone.go
+  discover_rules_test.go
+  guide_test.go
+  hf_incomplete_test.go
+  loader.go
+  merge.go
+  merge_test.go
+  registry.go
+  risk_test.go
+  rule.go
+internal/core/rule/rules/
+  _shared.toml
+  agent_deep.toml
+  agent_residue.toml
+  agents.toml
+  browsers.toml
+  bun.toml
+  cocoapods.toml
+  composer_nuget.toml
+  cursor.toml
+  dock.toml
+  game.toml
+  general_cleanup.toml
+  generic.toml
+  go.toml
+  go_modcache.toml
+  homebrew.toml
+  huggingface.toml
+  installers.toml
+  jetbrains.toml
+  jetbrains_unix.toml
+  jvm.toml
+  linux_system.toml
+  local_models.toml
+  npm.toml
+  npm_npx.toml
+  office.toml
+  pip.toml
+  pnpm.toml
+  project_caches.toml
+  python_poetry.toml
+  rust.toml
+  rust_target.toml
+  sccache.toml
+  social.toml
+  system.toml
+  uv.toml
+  vscode.toml
+  vscode_darwin.toml
+  xcode.toml
+  yarn.toml
+internal/core/rulelint/
+  lint.go
+  lint_test.go
+internal/core/rulestats/
+  rulestats.go
+  rulestats_test.go
+internal/core/safety/
+  safety.go
+  safety_test.go
+internal/core/scan/
+  adaptive_config.go
+  adaptive_config_test.go
+  agent_deep_test.go
+  cancel_latency_test.go
+  cancel_test.go
+  children.go
+  children_test.go
+  contents_execute_test.go
+  discover.go
+  discover_test.go
+  hardlink_test.go
+  hardlink_unix.go
+  hardlink_windows.go
+  hf_incomplete_test.go
+  minage_test.go
+  narrow.go
+  narrow_test.go
+  ollama_visibility_test.go
+  optimizer.go
+  recency_default_test.go
+  redline_skip_test.go
+  scan.go
+  scanner.go
+  scanner_test.go
+  scheduler.go
+  scope.go
+  scope_narrow_test.go
+  scope_test.go
+internal/core/sessions/
+  aggregate.go
+  atime_darwin.go
+  atime_linux.go
+  atime_windows.go
+  discover.go
+  usage_test.go
+internal/core/sessionsync/
+  crypto.go
+  sessionsync_test.go
+  sync.go
+internal/core/skills/
+  cache_test.go
+  skills.go
+  skills_test.go
+internal/core/space/
+  space.go
+  space_unix.go
+  space_windows.go
+internal/core/state/
+  private.go
+  private_test.go
+  state.go
+internal/core/sysmaint/contextmenu/
+  contextmenu.go
+  contextmenu_other.go
+  contextmenu_windows.go
+  verdict.go
+  verdict_test.go
+internal/core/sysmaint/optimization/
+  definitions_win.go
+  definitions_win_test.go
+  optimization.go
+  optimization_darwin.go
+  optimization_darwin_test.go
+  optimization_other.go
+  optimization_test.go
+  optimization_windows.go
+internal/core/sysmaint/privacy/
+  catalog_darwin.go
+  catalog_other.go
+  catalog_windows.go
+  privacy.go
+  privacy_test.go
+internal/core/sysmaint/process/
+  process.go
+  process_test.go
+  process_unix.go
+  process_windows.go
+  process_windows_util.go
+internal/core/sysmaint/refresh/
+  diskhealth.go
+  diskhealth_other.go
+  refresh.go
+internal/core/sysmaint/regresidue/
+  regresidue.go
+  regresidue_other.go
+  regresidue_windows.go
+  verdict.go
+  verdict_test.go
+internal/core/sysmaint/slim/
+  slim.go
+  slim_other.go
+  slim_scan_test.go
+  slim_windows.go
+internal/core/sysmaint/startup/
+  ai_analysis.go
+  startup.go
+  startup_darwin.go
+  startup_other.go
+  startup_test.go
+  startup_windows.go
+  validlabel.go
+  validlabel_test.go
+internal/core/sysmaint/uninstall/
+  ai_analysis.go
+  catalog_leftovers_test.go
+  descriptions.go
+  descriptions_test.go
+  uninstall.go
+  uninstall_command.go
+  uninstall_command_test.go
+  uninstall_darwin.go
+  uninstall_linux.go
+  uninstall_linux_test.go
+  uninstall_other.go
+  uninstall_test.go
+  uninstall_windows.go
+  uninstall_windows_test.go
+internal/core/sysstatus/
+  health_test.go
+  iokit_darwin.go
+  machine_darwin.go
+  machine_windows.go
+  native_darwin.go
+  sampler.go
+  status_darwin.go
+  status_other.go
+  status_windows.go
+  types.go
+  types_test.go
+internal/core/trash/
+  trash.go
+  trash_darwin.go
+  trash_linux.go
+  trash_other.go
+  trash_windows.go
+internal/fakeroot/
+  fakeroot.go
+  fakeroot_test.go
+internal/mcp/
+  auth.go
+  grant_ui.go
+  plan.go
+  server.go
+  server_test.go
+  tools.go
+internal/policy/
+  policy.go
+  policy_test.go
+internal/services/
+  adaptive_scan_wiring_test.go
+  agent_deep_test.go
+  ai_explain.go
+  ai_usage.go
+  aiagents.go
+  aiagents_test.go
+  aiexplain_service.go
+  apfs_darwin.go
+  apfs_other.go
+  appcatalog_describe_test.go
+  appcatalog_service.go
+  appcatalog_service_test.go
+  appupdates.go
+  appupdates_darwin.go
+  appupdates_other.go
+  auto_clean.go
+  autoscan.go
+  autostart.go
+  autostart_test.go
+  backup_ledger.go
+  catalog_signing.go
+  catalog_signing_crosscheck_test.go
+  catalog_signing_policy_test.go
+  clean_journal.go
+  clean_journal_test.go
+  clean_policy_test.go
+  clean_snapshot.go
+  clean_snapshot_test.go
+  cleanworkbench.go
+  custom_rule_test.go
+  customcleanup.go
+  customscan.go
+  customscan_test.go
+  disk.go
+  disk_unix.go
+  disk_windows.go
+  diskanalysis.go
+  diskanalysis_shallow_delete_test.go
+  diskanalysis_test.go
+  elevated_guide.go
+  elevated_guide_test.go
+  fda.go
+  file_archive.go
+  fileclean.go
+  fileclean_dupes.go
+  fileclean_large.go
+  greet.go
+  helpers.go
+  i18n_go.go
+  installer.go
+  lowdisk_watch.go
+  notify.go
+  open_path.go
+  overview.go
+  overview_disks.go
+  overview_disks_test.go
+  overview_other.go
+  overview_unix.go
+  overview_windows.go
+  process_diag.go
+  process_diag_test.go
+  protected_paths_test.go
+  protocol.go
+  protocol_scan_test.go
+  protocol_test.go
+  quarantine.go
+  quarantine_test.go
+  registry_policy_test.go
+  residue.go
+  restore_center.go
+  rule_overrides.go
+  rule_stats.go
+  rule_store.go
+  rule_store_catalog.json
+  rule_store_preview.go
+  rule_store_remote_test.go
+  rule_store_test.go
+  rule_store_version.go
+  rules_list.go
+  rules_list_test.go
+  scan_cache.go
+  scan_cache_test.go
+  scan_history.go
+  scan_monitor.go
+  scan_trend.go
+  scan_trend_test.go
+  scancategory.go
+  services.go
+  session_archive.go
+  session_archive_test.go
+  session_sync.go
+  settings.go
+  settings_cache_test.go
+  settings_test.go
+  settings_transfer.go
+  settings_wire_test.go
+  skills.go
+  skills_history.go
+  skills_manage.go
+  skills_test.go
+  space_history.go
+  startup_ai.go
+  sysmaint_contextmenu.go
+  sysmaint_contextmenu_test.go
+  sysmaint_optimization.go
+  sysmaint_optimization_test.go
+  sysmaint_privacy.go
+  sysmaint_process.go
+  sysmaint_process_test.go
+  sysmaint_refresh.go
+  sysmaint_registry.go
+  sysmaint_registry_test.go
+  sysmaint_slim.go
+  sysmaint_slim_test.go
+  sysmaint_startup.go
+  sysmaint_startup_test.go
+  sysmaint_uninstall.go
+  sysmaint_uninstall_test.go
+  systemstatus.go
+  task.go
+  task_children.go
+  task_children_test.go
+  task_dto.go
+  task_dto_test.go
+  task_progress_test.go
+  update.go
+  userdir_policy_test.go
+  workbench.go
+internal/update/
+  feed_dev.go
+  feed_release.go
+  signature.go
+  update.go
+  update_test.go
+memory/
+  design-implementation-plan.md
+  final-implementation-notes.md
+  temp_issues_analysis.md
+scripts/
+  check-ai-prompt.go
+  check-ai-risk.ts
+  check-style-system.mjs
+  style-baseline.json
+  test-rule-store.sh
+  test-update.ps1
+  test-update.sh
+  verify-uninstall-linux.sh
+  verify-uninstall-windows.ps1
+  verify-windows-runtime.ps1
+scripts/appcatalog/
+  gen.go
+  translate.go
+scripts/rulepack/
+  rulepack.go
+website/
+  index.html
+  script.js
+  styles.css
+website/assets/
+  app-ai.png
+  app-ai.webp
+  app-clean.png
+  app-clean.webp
+  app-overview.png
+  app-overview.webp
+  cachepal-mark.svg
+website/assets/agents/
+  antigravity.svg
+  claude.svg
+  codebuddy.svg
+  codex.svg
+  cursor.svg
+  droid.svg
+  gemini.svg
+  goose.svg
+  jcode.svg
+  minimax.svg
+  opencode.svg
+  qoder.svg
+  trae.svg
+  vscode.svg
+  windsurf.svg
+  workbuddy.svg
+website/assets/shots/
+  agent-detail.webp
+  ai-tools.webp
+  apps.webp
+  clean.webp
+  disk-scan.webp
+  installers.webp
+  overview.webp
+  processes.webp
+  rules.webp
+  sessions.webp
+  skills.webp
+  startup.webp
+  system-tuning.webp
+```

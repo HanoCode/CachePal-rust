@@ -1,0 +1,19 @@
+# JetBrains 系列 IDE（IDEA、PyCharm、GoLand 等）缓存。
+# 安装目录带版本号（如 IntelliJIdea2025.2），这里用通配符匹配全部版本目录。
+# 只清理 caches 目录；设置位于 config 目录，不在清理范围内。
+# 风险定为 regret：索引删除后需要重建，大项目可能耗时较长，因此默认不勾选。
+
+[[rules]]
+id = "jetbrains-caches"
+name = "JetBrains IDE 缓存"
+risk = "regret"
+regenerable = true
+platforms = ["windows"]
+category = "devtool"
+vendor = "jetbrains"
+data_type = "cache"
+impact = "IDE 索引与缓存，删除后下次打开需重建索引，大项目可能耗时较长。不影响项目源码与设置"
+rebuild_cost = "medium"
+rebuild_cost_note = "大项目首次重新索引耗时较长"
+paths = ["~/AppData/Local/JetBrains/*/caches"]
+mode = "contents"

@@ -1,0 +1,863 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Map semantic vars into Tailwind utilities. `inline` keeps var() references
+   so utilities follow the active [data-theme] at runtime. */
+@theme inline {
+    --color-bg: var(--bg);
+    --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
+    --color-border: var(--border);
+    --color-border-strong: var(--border-strong);
+
+    --color-text: var(--text);
+    --color-text-secondary: var(--text-secondary);
+    --color-text-muted: var(--text-muted);
+
+    --color-accent: var(--accent);
+    --color-accent-hover: var(--accent-hover);
+    --color-accent-soft: var(--accent-soft);
+
+    --color-regenerable: var(--regenerable);
+    --color-regenerable-soft: var(--regenerable-soft);
+    --color-redownload: var(--redownload);
+    --color-redownload-soft: var(--redownload-soft);
+    --color-destructive: var(--destructive);
+    --color-destructive-soft: var(--destructive-soft);
+
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+
+    --font-ui: var(--font-ui);
+    --font-mono: var(--font-mono);
+
+    /* Type scale → text-{size} utilities. */
+    --text-2xs: var(--text-2xs);
+    --text-xs: var(--text-xs);
+    --text-sm: var(--text-sm);
+    --text-md: var(--text-md);
+    --text-lg: var(--text-lg);
+    --text-xl: var(--text-xl);
+    --text-2xl: var(--text-2xl);
+    --text-3xl: var(--text-3xl);
+    --leading-tight: var(--leading-tight);
+    --leading-normal: var(--leading-normal);
+
+    /* Semantic typography roles → utility-friendly tokens. */
+    --text-page-title: var(--text-page-title-size);
+    --text-section-title: var(--text-section-title-size);
+    --font-weight-page-title: var(--text-page-title-weight);
+    --font-weight-section-title: var(--text-section-title-weight);
+    --leading-page-title: var(--text-page-title-leading);
+    --leading-section-title: var(--text-section-title-leading);
+
+    /* Control heights → h-{size} utilities. */
+    --spacing-control-h-sm: var(--control-h-sm);
+    --spacing-control-h: var(--control-h);
+    --spacing-control-h-lg: var(--control-h-lg);
+    --spacing-row-h: var(--row-h);
+    --spacing-row-h-lg: var(--row-h-lg);
+
+    /* Icon sizes → w-/h-{icon-*}. */
+    --spacing-icon-sm: var(--icon-sm);
+    --spacing-icon-md: var(--icon-md);
+    --spacing-icon-lg: var(--icon-lg);
+
+    /* Card shadows → shadow-{card,card-hover,pop}. */
+    --shadow-card: var(--shadow-card);
+    --shadow-card-hover: var(--shadow-card-hover);
+    --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+    html,
+    body,
+    #root {
+        height: 100%;
+        margin: 0;
+    }
+
+    body {
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--font-ui);
+        font-size: var(--text-sm);
+        line-height: var(--leading-normal);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        -webkit-user-select: none;
+        user-select: none;
+        --wails-draggable: no-drag;
+        overflow: hidden;
+        /* Ease the light↔dark switch so it isn't an abrupt brightness jump (§14).
+           Scoped to color/bg (not transform) to avoid interfering with .interactive. */
+        transition: background-color 200ms ease-out, color 200ms ease-out;
+    }
+
+    /* Background only: GPU-composited aurora + grid layers under the app.
+       Pointer events stay on the app; #root sits above both layers. */
+    #root {
+        position: relative;
+        z-index: 1;
+    }
+    body::before,
+    body::after {
+        content: "";
+        position: fixed;
+        pointer-events: none;
+        z-index: 0;
+    }
+    body::before {
+        inset: -20%;
+        background:
+            radial-gradient(ellipse 52% 46% at 18% 12%, var(--bg-glow-a), transparent 68%),
+            radial-gradient(ellipse 46% 52% at 88% 18%, var(--bg-glow-b), transparent 65%),
+            radial-gradient(ellipse 58% 48% at 68% 92%, var(--bg-glow-c), transparent 70%);
+        animation: aurora-drift 28s ease-in-out infinite alternate;
+        will-change: transform;
+    }
+    body::after {
+        inset: 0;
+        background-image:
+            linear-gradient(var(--bg-grid) 1px, transparent 1px),
+            linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(ellipse 92% 78% at 50% 45%, #000 45%, transparent 100%);
+        animation: grid-breathe 24s ease-in-out infinite alternate;
+    }
+
+    @keyframes aurora-drift {
+        0% { transform: translate3d(-2%, -1%, 0) scale(1); }
+        50% { transform: translate3d(2%, 1.5%, 0) scale(1.05); }
+        100% { transform: translate3d(-1%, 2%, 0) scale(1.02); }
+    }
+    @keyframes grid-breathe {
+        0% { opacity: 0.72; }
+        100% { opacity: 1; }
+    }
+
+    /* Equal-width numerals for every size/count anywhere in the app. */
+    .tabular,
+    .tabular * {
+        font-variant-numeric: tabular-nums;
+    }
+
+    ::selection {
+        background: var(--accent-soft);
+    }
+
+    /* Compact app-wide scrollbars: thin track, theme-aware thumb, no hardcoded colors.
+       标准属性与 ::-webkit-scrollbar 互斥：非 auto 的 scrollbar-width/color 会让
+       Chromium/Safari 丢弃该元素上全部伪元素规则（宽度和 hover 色都失效）。
+       因此标准属性只对不实现伪元素的引擎（Firefox）声明。 */
+    @supports not selector(::-webkit-scrollbar) {
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: var(--text-muted) transparent;
+        }
+    }
+
+    @supports (not selector(::-webkit-scrollbar)) and (color: color-mix(in srgb, red, red)) {
+        * {
+            scrollbar-color: color-mix(in srgb, var(--text-muted) 38%, transparent) transparent;
+        }
+    }
+
+    ::-webkit-scrollbar {
+        width: var(--layout-scrollbar-width);
+        height: var(--layout-scrollbar-width);
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background-color: color-mix(in srgb, var(--text-muted) 38%, transparent);
+        background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background-color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+    }
+
+    /* 侧栏较窄，滚动条视觉占比过大；仅为侧栏导航区收窄到 4px。 */
+    .sidebar-nav-scroll::-webkit-scrollbar {
+        width: 4px;
+    }
+
+    .sidebar-nav-scroll::-webkit-scrollbar-thumb {
+        border-width: 1px;
+    }
+}
+
+/* Focus rings only during keyboard navigation (§5 edge cases). */
+@layer utilities {
+    .focus-ring:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    /* 所有原生 checkbox 与技能页一致：16px 圆角方框，选中橙色填充白勾。 */
+    input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        cursor: pointer;
+        accent-color: var(--accent);
+    }
+    input[type="checkbox"]:disabled {
+        cursor: not-allowed;
+        opacity: 0.4;
+    }
+
+    /* 输入框聚焦：统一用柔和暖色光晕替代橙色硬描边，形状不变。
+       自带边框的输入框自身发光；边框在容器上的（focus-within 反馈），由容器发光并关掉内层重复光晕。 */
+    input:not([type="checkbox"]):not([type="radio"]):focus-visible {
+        outline: none;
+        box-shadow: var(--input-glow);
+    }
+    :is(label, div):is([class*="focus-within:border-"], [class*="focus-within:shadow-"]):has(input:not([type="checkbox"]):not([type="radio"]):focus) {
+        border-color: var(--border-strong);
+        box-shadow: var(--input-glow);
+    }
+    :is(label, div):is([class*="focus-within:border-"], [class*="focus-within:shadow-"]) input:not([type="checkbox"]):not([type="radio"]):focus-visible {
+        box-shadow: none;
+    }
+
+    /* Single interaction-feedback rule (design.md motion):
+       hover = color/shadow only; pointer-DOWN = a brief scale.
+       No hover translation, no icon rotation. Tokens live in tokens.css. */
+    .interactive {
+        transition:
+            transform var(--motion-press) var(--motion-ease),
+            background-color var(--motion-fast) var(--motion-ease),
+            color var(--motion-fast) var(--motion-ease),
+            border-color var(--motion-fast) var(--motion-ease),
+            box-shadow var(--motion-base) var(--motion-ease),
+            opacity var(--motion-fast) var(--motion-ease);
+    }
+    .interactive:active {
+        transform: scale(var(--press-scale));
+    }
+}
+
+/* Geometry invariant (enforced by scripts/check-style-system.mjs):
+   hover feedback may change color/border/shadow only — never position or size.
+   The brief :active press scale is kept: it uses `transform`, which does not
+   affect layout. Tailwind v4 registers these as custom properties, so reset
+   both the variables and the independent translate/scale properties. */
+@layer utilities {
+    :where(button, [role="button"]):hover {
+        --tw-translate-x: 0 !important;
+        --tw-translate-y: 0 !important;
+        --tw-translate-z: 0 !important;
+        translate: 0 0 !important;
+        scale: 1 !important;
+    }
+}
+
+/* ── PageShell / ResultWorkspace: one stable frame for every view state ──
+   Sizes come from the named --layout-* scale in tokens.css. The frame adds no
+   padding of its own, so existing views keep their own content spacing. */
+.page-shell {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+.page-shell-header {
+    display: grid;
+    min-height: var(--layout-page-header-height);
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    align-items: center;
+    gap: 14px;
+    flex: none;
+    padding-inline: var(--layout-page-padding-inline);
+}
+.page-shell-heading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+}
+.page-shell-title {
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--text-page-title-size);
+    font-weight: var(--text-page-title-weight);
+    line-height: var(--text-page-title-leading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.page-shell-subtitle {
+    margin: 6px 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+}
+.page-shell-actions {
+    display: flex;
+    min-height: 36px;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.page-shell-stage {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+}
+.page-shell-content {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow-x: hidden;
+}
+.page-shell[data-content-width="readable"] .page-shell-content > *,
+.page-shell[data-content-width="wide"] .page-shell-content > * {
+    width: 100%;
+    margin-inline: auto;
+}
+.page-shell[data-content-width="readable"] .page-shell-content > * {
+    max-width: var(--layout-page-readable-width);
+}
+.page-shell[data-content-width="wide"] .page-shell-content > * {
+    max-width: var(--layout-page-wide-width);
+}
+.page-shell-footer {
+    display: flex;
+    min-height: var(--layout-action-bar-height);
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+}
+.result-workspace {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+.result-workspace-summary {
+    flex: none;
+    border-bottom: 1px solid var(--border);
+}
+.result-workspace-toolbar {
+    display: flex;
+    height: var(--layout-workspace-toolbar-height);
+    min-height: var(--layout-workspace-toolbar-height);
+    flex: none;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+}
+.result-workspace-notice {
+    flex: none;
+    padding: 8px 16px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
+}
+.result-workspace-body {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+
+/* 深度清理：参考磁盘工具的左右分屏，但沿用 CachePal 的 token 与风险语义。 */
+.deep-clean-page {
+    background: var(--surface);
+}
+.deep-clean-category {
+    border: 1px solid transparent;
+    transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+.deep-clean-category:hover,
+.deep-clean-category:focus-visible {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.deep-clean-list .card {
+    box-shadow: none;
+}
+@media (max-width: 860px) {
+    .deep-clean-sidebar {
+        width: 208px;
+    }
+}
+@media (max-width: 680px) {
+    .deep-clean-body {
+        flex-direction: column;
+        overflow: auto;
+    }
+    .deep-clean-sidebar {
+        width: 100%;
+        max-height: 180px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+    .deep-clean-list {
+        overflow: visible;
+    }
+}
+
+/* Large stat number: tight leading + negative tracking as it grows (§15).
+   Pair with .tabular for equal-width digits. */
+@layer utilities {
+    .stat-number {
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.05;
+    }
+
+    /* Semantic typography roles — keep page/section/dialog titles consistent. */
+    .typo-page-title {
+        font-size: var(--text-page-title-size);
+        font-weight: var(--text-page-title-weight);
+        line-height: var(--text-page-title-leading);
+    }
+    .typo-section-title {
+        font-size: var(--text-section-title-size);
+        font-weight: var(--text-section-title-weight);
+        line-height: var(--text-section-title-leading);
+    }
+    .typo-body {
+        font-size: var(--text-body-size);
+        line-height: var(--leading-normal);
+    }
+    .typo-body-secondary {
+        font-size: var(--text-body-secondary-size);
+        line-height: var(--leading-normal);
+    }
+    .typo-meta {
+        font-size: var(--text-meta-size);
+        line-height: var(--leading-normal);
+    }
+}
+
+/* Material: translucent chrome layer (§12). Content scrolls under it; a subtle
+   saturate+blur reads as a real material. Disabled for reduced-transparency. */
+@layer utilities {
+    .material {
+        background: color-mix(in srgb, var(--surface) 72%, transparent);
+        backdrop-filter: blur(24px) saturate(180%);
+    }
+}
+
+/* Scroll fade: soft top/bottom masks on scrolling lists. The hook sets
+   data-fade-top / data-fade-bottom only while content extends past that edge. */
+@property --scroll-fade-top {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --scroll-fade-bottom {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@layer utilities {
+    .scroll-fade {
+        --scroll-fade-top: 0px;
+        --scroll-fade-bottom: 0px;
+        -webkit-mask-image: linear-gradient(
+            to bottom,
+            transparent 0,
+            #000 var(--scroll-fade-top),
+            #000 calc(100% - var(--scroll-fade-bottom)),
+            transparent 100%
+        );
+        mask-image: linear-gradient(
+            to bottom,
+            transparent 0,
+            #000 var(--scroll-fade-top),
+            #000 calc(100% - var(--scroll-fade-bottom)),
+            transparent 100%
+        );
+        transition:
+            --scroll-fade-top 180ms ease-out,
+            --scroll-fade-bottom 180ms ease-out;
+    }
+    .scroll-fade[data-fade-top="true"] {
+        --scroll-fade-top: 44px;
+    }
+    .scroll-fade[data-fade-bottom="true"] {
+        --scroll-fade-bottom: 44px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .scroll-fade {
+            transition: none;
+        }
+    }
+}
+
+/* Card series — SkillHub apple card: white surface, soft layered shadow,
+   hairline border. Hover deepens shadow/border only; no positional lift. */
+@layer utilities {
+    .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-card);
+    }
+    .card-hover {
+        transition:
+            box-shadow var(--motion-base) var(--motion-ease),
+            border-color var(--motion-fast) var(--motion-ease);
+    }
+    .card-hover:hover {
+        box-shadow: var(--shadow-card-hover);
+        border-color: var(--border-strong);
+    }
+}
+
+/* Frosted modal glass (SkillHub .modal-glass): near-opaque surface + heavy
+   blur, big drop shadow. */
+@layer utilities {
+    .glass-panel {
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        backdrop-filter: blur(24px) saturate(180%);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-pop);
+    }
+}
+
+/* Dialog wash: faint brand warmth at the top-left, fading smoothly into the
+   panel surface. No hard edge, no second hue; works at any popup height. */
+@layer utilities {
+    .dialog-surface {
+        background-image: radial-gradient(
+            120% 220px at 0% 0%,
+            var(--dialog-warm) 0%,
+            transparent 100%
+        );
+        background-repeat: no-repeat;
+    }
+}
+
+/* 扫描 / 清理特效（§6）：颜色全部取主题 token，明暗主题自动适配。 */
+.scan-fx-dots {
+    background-image: radial-gradient(circle, var(--border-strong) 1.2px, transparent 1.6px);
+    background-size: 14px 14px;
+}
+@keyframes scan-sweep {
+    0%, 100% { left: 8px; }
+    50% { left: calc(100% - 44px); }
+}
+.scan-fx-lens,
+.scan-fx-beam {
+    left: 8px;
+    animation: scan-sweep 1.8s ease-in-out infinite;
+}
+/* 光带位于放大镜身后：宽 56px，整体左移 42px，使其覆盖镜头左侧区域。 */
+.scan-fx-beam {
+    width: 56px;
+    transform: translateX(-42px);
+    background: linear-gradient(90deg, transparent, var(--accent-soft));
+}
+@keyframes trash-tip {
+    0%, 25%, 90%, 100% { transform: rotate(0deg); }
+    45%, 70% { transform: rotate(-28deg); }
+}
+.trash-fx-can {
+    transform-origin: 80% 100%;
+    animation: trash-tip 1.8s ease-in-out infinite;
+}
+@keyframes trash-drop {
+    0% { opacity: 0; transform: translate(0, 0) rotate(0deg); }
+    15% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--dx), 56px) rotate(140deg); }
+}
+.trash-fx-paper {
+    opacity: 0;
+    animation: trash-drop 1.8s ease-in infinite;
+}
+
+/* 数字逐位跳动：数值变化时该位重新播放入场动画。 */
+@keyframes count-roll {
+    0% { transform: translateY(60%); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+}
+.count-roll {
+    display: inline-block;
+    animation: count-roll 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 文字加载点：依次起伏，表示仍在进行。 */
+@keyframes dot-bounce {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-2px); }
+}
+.loading-dot {
+    display: inline-block;
+    animation: dot-bounce 1.2s ease-in-out infinite;
+}
+.loading-dot:nth-child(2) { animation-delay: 0.15s; }
+.loading-dot:nth-child(3) { animation-delay: 0.3s; }
+
+/* Indeterminate shimmer for scan progress (§6). */
+@keyframes shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+}
+.shimmer {
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--accent-soft) 25%,
+        var(--accent) 50%,
+        var(--accent-soft) 75%,
+        transparent 100%
+    );
+    animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* 缓存汇总页扫描态：分组卡错拍高亮，卡内条目从上方落入后淡出。 */
+@keyframes hub-tile-pulse {
+    0%, 100% { border-color: var(--border); }
+    50% { border-color: var(--accent); }
+}
+.hub-fx-tile {
+    animation: hub-tile-pulse 2.4s ease-in-out infinite;
+}
+@keyframes hub-item-drop {
+    0% { opacity: 0; transform: translateY(-12px); }
+    20%, 70% { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; transform: translateY(10px); }
+}
+.hub-fx-item {
+    opacity: 0;
+    animation: hub-item-drop 2.2s ease-in-out infinite;
+}
+
+/* 行内扫描指示：三个小点依次点亮，用于工具栏/副标题旁，不占版面。 */
+@keyframes scan-inline-dot {
+    0%, 60%, 100% { opacity: 0.25; transform: scale(0.8); }
+    30% { opacity: 1; transform: scale(1); }
+}
+.scan-inline-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.scan-inline-dots > span {
+    display: block;
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--accent);
+    animation: scan-inline-dot 1.2s ease-in-out infinite;
+}
+.scan-inline-dots > span:nth-child(2) { animation-delay: 0.18s; }
+.scan-inline-dots > span:nth-child(3) { animation-delay: 0.36s; }
+
+/* 复制按钮状态切换：内容重挂载时淡入微弹，勾图标单独弹一下。 */
+@keyframes copy-swap-in {
+    from { opacity: 0; transform: translateY(3px) scale(0.92); }
+    to { opacity: 1; transform: none; }
+}
+.copy-swap {
+    animation: copy-swap-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes copy-check-pop {
+    0% { opacity: 0; transform: scale(0.4) rotate(-14deg); }
+    65% { opacity: 1; transform: scale(1.2) rotate(0deg); }
+    100% { opacity: 1; transform: scale(1); }
+}
+.copy-check-pop {
+    animation: copy-check-pop 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+    /* Stop the ambient layers outright; 0.01ms infinite would still tick. */
+    body::before,
+    body::after,
+    .hub-fx-tile {
+        animation: none !important;
+        transform: none !important;
+    }
+    /* 汇入条目静态显示，避免 reduced-motion 下 opacity:0 永久隐藏。 */
+    .hub-fx-item {
+        animation: none !important;
+        opacity: 1;
+        transform: none !important;
+    }
+    /* No scale on press for vestibular safety; color/status feedback remains. */
+    .interactive:active {
+        transform: none;
+    }
+}
+
+/* Reduced transparency → frostier/solid surfaces, drop the blur (§14). */
+@media (prefers-reduced-transparency: reduce) {
+    .material {
+        background: var(--surface);
+        backdrop-filter: none;
+    }
+    .glass-panel {
+        background: var(--surface);
+        backdrop-filter: none;
+    }
+}
+
+/* Higher contrast → solid surfaces with a defined border (§14). */
+@media (prefers-contrast: more) {
+    .material {
+        background: var(--surface);
+        backdrop-filter: none;
+        border-color: var(--border-strong);
+    }
+    .glass-panel {
+        background: var(--surface);
+        backdrop-filter: none;
+        border-color: var(--border-strong);
+    }
+}
+
+/* ── 首页：banner 与功能卡依次淡入（200ms ease-out，无弹跳，§4） ────── */
+@keyframes home-rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.home-rise {
+    animation: home-rise 200ms ease-out both;
+}
+
+/* ── 图标 hover 旋转：挂在可交互容器上，hover 时内部图标转 12deg。
+   仅作用于 SVG 子元素（不碰按钮自身 transform），故不会与 :active scale 冲突。
+   排除带方向/状态 transform 的图标（展开箭头、位移箭头、spinner），
+   避免覆盖它们自身的 rotate / translate 状态表达。时长取统一 token。 */
+@layer utilities {
+    .icon-tilt svg {
+        transition: transform var(--motion-base) var(--motion-ease);
+        transform-origin: center;
+    }
+    .icon-tilt:hover svg:not([class*="rotate-"]):not([class*="translate-"]):not(.animate-spin) {
+        transform: rotate(12deg);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .icon-tilt:hover svg {
+            transform: none;
+        }
+    }
+}
+
+/* ── BrandMark：与 brand/logo-preview.html 一致的三档品牌动效 ────────── */
+.brand-mark {
+    display: block;
+    border-radius: 22%;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+
+/* 空闲：C 弧轻微呼吸，块条缓慢明暗交替 */
+.brand-mark--breathe .brand-mark-arc {
+    transform-origin: 256px 256px;
+    animation: brand-breathe 2.4s ease-in-out infinite;
+}
+.brand-mark--breathe .brand-mark-block-1 { animation: brand-fade 2.4s ease-in-out infinite; }
+.brand-mark--breathe .brand-mark-block-2 { animation: brand-fade 2.4s ease-in-out .2s infinite; }
+.brand-mark--breathe .brand-mark-block-3 { animation: brand-fade 2.4s ease-in-out .4s infinite; }
+
+@keyframes brand-breathe {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(6deg); }
+}
+@keyframes brand-fade {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
+/* 进行中：存储块依次被刷走并复位，火花在清理完成瞬间弹出 */
+.brand-mark--sweep .brand-mark-block {
+    transform-origin: 256px 256px;
+    animation: brand-sweep 3.2s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+.brand-mark--sweep .brand-mark-block-2 { animation-delay: .12s; }
+.brand-mark--sweep .brand-mark-block-3 { animation-delay: .24s; }
+.brand-mark--sweep .brand-mark-spark {
+    opacity: 0;
+    transform-origin: 398px 256px;
+    animation: brand-sparkpop 3.2s ease-out infinite;
+}
+
+@keyframes brand-sweep {
+    0%, 55% { opacity: 1; transform: translateX(0); }
+    70% { opacity: 0; transform: translateX(56px) scaleX(.4); }
+    76% { opacity: 0; transform: translateX(-40px); }
+    88%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes brand-sparkpop {
+    0%, 62% { opacity: 0; transform: scale(.2) rotate(-45deg); }
+    72% { opacity: 1; transform: scale(1.25) rotate(0deg); }
+    80% { opacity: 1; transform: scale(1); }
+    90%, 100% { opacity: .9; transform: scale(1); }
+}
+
+/* ── 启动画面：设置就绪后淡出 ─────────────────────────────────────── */
+.startup-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: var(--bg);
+    opacity: 1;
+    transition: opacity 360ms ease;
+}
+.startup-splash--exit {
+    opacity: 0;
+    pointer-events: none;
+}
+.startup-splash-title {
+    font-size: var(--text-xl);
+    font-weight: 700;
+    letter-spacing: -.02em;
+    color: var(--text);
+}
+.startup-splash-sub {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+/* ── 磁盘空间分析 treemap：mangodisk 式相邻边与分级标签 ──────────────
+   色块负责空间关系，颜色只分隔相邻区域；细节交给 hover 提示。 */
+.treemap-tile {
+    border-color: color-mix(in srgb, var(--surface) 72%, transparent);
+    transition: background-color var(--motion-fast) var(--motion-ease),
+        border-color var(--motion-fast) var(--motion-ease);
+}
+.treemap-tile:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.treemap-tile-compact {
+    border-width: 1px;
+}
+.treemap-tile-tiny {
+    border-width: 0;
+}
+.treemap-tile-unlabeled {
+    padding: 0;
+    border-width: 0;
+}

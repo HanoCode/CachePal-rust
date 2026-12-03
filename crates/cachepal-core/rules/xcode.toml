@@ -1,0 +1,29 @@
+# Xcode 与 iOS 模拟器缓存（macOS）。
+
+[[rules]]
+id = "xcode-derived-data"
+name = "Xcode DerivedData（构建中间产物）"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "devenv"
+vendor = "xcode"
+data_type = "cache"
+impact = "Xcode 的编译中间产物与索引。删除后下次构建需要完整重新编译，项目较大时耗时明显"
+post_clean_hint = "xcodebuild 或用 Xcode 构建时自动重建"
+paths = ["~/Library/Developer/Xcode/DerivedData"]
+mode = "contents"
+
+[[rules]]
+id = "xcode-coresimulator-caches"
+name = "CoreSimulator 缓存"
+risk = "confirm"
+regenerable = true
+platforms = ["darwin"]
+category = "devenv"
+vendor = "xcode"
+data_type = "cache"
+impact = "iOS 模拟器的缓存文件。删除后会自动重新生成，不影响已安装的模拟器设备与运行时"
+post_clean_hint = "启动模拟器时自动重建，无需手动操作"
+paths = ["~/Library/Developer/CoreSimulator/Caches"]
+mode = "contents"

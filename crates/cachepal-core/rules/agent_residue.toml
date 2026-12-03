@@ -1,0 +1,9 @@
+# AI Agent 的日志目录（仅覆盖已在本机核实存在的目录）。
+# 会话、配置、凭据、插件目录均不在此列，且全局保护规则会拦截。
+# 日志可能含对话文本，因此与 agent-claude-logs 一样定为 sensitive：提供但不预选。
+# 未覆盖：
+#   - ~/.codex/.tmp：内含 plugins/、marketplaces/ 等插件本体，不能整目录清理，暂不提供规则。
+#   - Qoder、WorkBuddy 等其余 Agent 的缓存目录，尚未逐个核实。
+
+# 日志定义统一由 agent_deep.toml 提供，并受 agentDeepClean 总开关控制。
+# 本文件保留为兼容性占位，避免同一规则在 registry 中加载两次。
