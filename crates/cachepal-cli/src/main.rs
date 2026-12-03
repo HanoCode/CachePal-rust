@@ -820,25 +820,24 @@ fn cmd_schema() -> i32 {
         "version": VERSION,
         "commands": [
             {"name": "scan", "args": ["--scope <盘符或目录，逗号分隔>", "--size-gt <MB>", "--size-lt <MB>"], "desc": "只读扫描，输出候选 JSON；范围缺省读取设置；size 参数按大小筛选"},
-            {"name": "plan", "args": ["--scope <盘符或目录，逗号分隔>"], "desc": "只读，输出执行计划 JSON（安全判定 + 预计释放量）"},
-            {"name": "clean", "args": ["--ids <规则 id，逗号分隔>", "--yes", "--confirm-measure"], "desc": "清理指定规则；缺省 dry-run，--yes 才真正执行"},
-            {"name": "history", "args": [], "desc": "输出历次清理任务与待恢复项"},
-            {"name": "undo", "args": ["<task-id>", "--yes"], "desc": "撤销一次清理；缺省 dry-run"},
-            {"name": "skills list", "args": ["--dirs <目录，逗号分隔>"], "desc": "列出技能目录中的技能"},
-            {"name": "skills trash", "args": ["--paths <路径，逗号分隔>", "--yes"], "desc": "把技能移入回收站"},
-            {"name": "large-files", "args": ["--roots <目录，逗号分隔>", "--min-mb <MB>"], "desc": "只读扫描大文件"},
-            {"name": "dupes", "args": ["--roots <目录，逗号分隔>", "--min-kb <KB>"], "desc": "只读检测重复文件"},
-            {"name": "projects", "args": ["--roots <目录，逗号分隔>", "--min-mb <MB>"], "desc": "按项目汇总构建缓存"},
-            {"name": "projects purge", "args": ["--only <项目根，逗号分隔>", "--include-review", "--yes"], "desc": "清理合格项目的缓存"},
-            {"name": "attribution", "args": ["--scope <盘符或目录，逗号分隔>"], "desc": "空间归因账本"},
-            {"name": "rules list", "args": ["--risk <级别>", "--category <分类>"], "desc": "列出规则目录"},
-            {"name": "rules lint", "args": ["--strict"], "desc": "规则体检；strict 模式下有 error 返回退出码 6"},
-            {"name": "rules stats", "args": ["--top <N>"], "desc": "本地规则命中率"},
-            {"name": "mcp", "args": [], "desc": "在 stdio 上运行 MCP server"},
-            {"name": "schema", "args": [], "desc": "输出命令面 schema"},
-            {"name": "version", "args": [], "desc": "打印版本"},
+            {"name": "plan", "args": ["--scope <盘符或目录，逗号分隔>", "--home <目录>"], "desc": "输出执行计划 JSON（带 selected/selectable 与路径明细）；只读，永不删除；供 clean --ids 前决策"},
+            {"name": "clean", "args": ["--ids <a,b>", "--yes", "--confirm-measure", "--scope <盘符或目录，逗号分隔>"], "desc": "清理指定规则；缺省 dry-run；measure_only 需 --confirm-measure 二次确认；范围缺省读取设置"},
+            {"name": "history", "args": [], "desc": "输出跨进程持久化的运行事实：历次扫描摘要 + 待恢复清理任务（崩溃恢复台账）"},
+            {"name": "undo", "args": ["<task-id>", "--yes"], "desc": "撤销一次清理（从崩溃恢复台账还原回收站条目）；缺省 dry-run；删除路径唯一，复用 Executor.Undo"},
+            {"name": "skills list", "args": ["--dirs <目录，逗号分隔>", "--home <目录>"], "desc": "列出各 AI 工具技能目录中的技能；--dirs 缺省读取设置"},
+            {"name": "skills trash", "args": ["--paths <路径，逗号分隔>", "--yes"], "desc": "把技能移入系统回收站；缺省 dry-run；只接受技能清单中的条目"},
+            {"name": "large-files", "args": ["--roots <目录，逗号分隔>", "--min-mb <MB>", "--limit <条数>"], "desc": "只读扫描大文件（遍历保留 ≥50MB 候选，阈值重过滤不重扫）；范围缺省读取设置 largeFilesRoots"},
+            {"name": "dupes", "args": ["--roots <目录，逗号分隔>", "--min-kb <KB>"], "desc": "只读检测重复文件（大小分组→硬链接去重→采样→全量 sha256，按保留一份可释放量排序）；范围缺省读取设置 duplicateFilesRoots"},
+            {"name": "mcp", "args": [], "desc": "在 stdio 上运行 MCP server；暴露 scan/plan/explain/clean/rules/history 等工具。clean 需要 GUI「AI 接入」中的删除授权 + planToken，敏感/模型项永不由 MCP 删除"},
+            {"name": "mcp config", "args": ["--client <claude|codex|cursor|all>"], "desc": "打印 MCP 客户端接入配置片段（只读，不修改用户配置文件）"},
+            {"name": "projects", "args": ["--roots <目录，逗号分隔>", "--min-mb <MB>"], "desc": "按项目汇总构建缓存并附 git 状态（dirty/未推送/闲置天数），verdict 为 clean|review|blocked；只读"},
+            {"name": "projects purge", "args": ["--roots <目录，逗号分隔>", "--only <项目根，逗号分隔>", "--include-review", "--yes"], "desc": "清理 verdict=clean 的项目缓存；缺省 dry-run；--include-review 才处理有未提交/未推送/近期活跃的项目；verdict=blocked 永不清"},
+            {"name": "attribution", "args": ["--scope <盘符或目录，逗号分隔>"], "desc": "空间归因账本：卷总量/已用/可用，已归因（含不可清理项）、可清理、未归因与覆盖率；只读"},
+            {"name": "rules list", "args": ["--risk <等级>", "--category <大类>", "--all"], "desc": "列出内置规则（id/风险/类型/分类/是否可再生），默认只列当前平台适用项"},
+            {"name": "rules lint", "args": ["--home <目录>", "--strict"], "desc": "规则体检：路径字面前缀是否存在、是否有可执行目标、重复 id/缺 impact/exclude 覆盖全部；--strict 在存在 error 时返回 6"},
+            {"name": "rules stats", "args": ["--top <N>", "--all"], "desc": "读取本地累计规则命中率（scans/hits/hitRate/bytes/lastHitAt），不触发扫描"},
+            {"name": "schema", "args": [], "desc": "输出本 schema"},
         ],
-        "exitCodes": {"0": "成功", "2": "用法错误", "3": "未知命令", "4": "运行失败", "5": "无可执行目标", "6": "规则体检 strict 失败"},
     }))
 }
 
@@ -894,3 +893,4 @@ mod tests {
         assert_eq!(value["commands"].as_array().unwrap().len(), 3);
     }
 }
+

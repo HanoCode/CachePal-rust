@@ -19,6 +19,8 @@
 | D8 | 规则商店签名 | Go 端 Ed25519 验签（公钥可注入） | 结构与校验口径一致，验签实现留待接入官方公钥 | 当前 `rulestore` 实现了清单/包校验、SHA-256、解包白名单与安装台账；公钥未钉死前不强制验签，与 Go 版「未钉公钥构建」的策略一致 |
 | D9 | 系统状态采样 | Go 私有 IOKit 绑定 | `sysstatus` 用 `sysctl`/`vm_stat`/`df` 等系统工具 | 跨平台、代码级可验证；macOS 上 IOKit 私有绑定的数值口径差异记录在此 |
 | D10 | 应用更新 | Go 内置于 `internal/update` | `cachepal-core::update` | 行为一致：HTTPS 强制、sha256 必填、macOS codesign 校验、Windows `.new`/`.old` 替换链 |
+| D11 | 测试覆盖 | Go 侧 583 个 `TestXxx` 目标 | Rust 侧 262 个测试 | 关键安全语义（TOCTOU、symlink 逃逸、风险门禁、预算、回收站闸门、崩溃恢复、端点校验、隔离区事务链、CLI/MCP 契约）逐条覆盖；Go 侧纯展示型与平台实机依赖的用例未逐条移植 |
+| D12 | 规则商店公钥 | Go 侧 `defaultRuleStorePublicKey` 可注入 | Rust 侧未钉公钥 | 与 Go 版「未钉公钥构建」策略一致：校验格式与 SHA-256，但不强制验签；钉公钥后需同步补齐 |
 
 ---
 

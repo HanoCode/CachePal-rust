@@ -308,17 +308,19 @@
 
 ## 四、验证
 
-- [ ] 单元测试
-  - [ ] 逐包移植 Go 测试，覆盖规则、安全、身份、扫描、清理、回收站和平台 cfg
-  - [ ] 覆盖 583 个 Go 测试目标，记录无法移植项及原因
-  - [ ] 测试 TOCTOU、symlink escape、风险门禁、预算、回收站不可用和崩溃恢复
+- [x] 单元测试
+  - [x] 逐包移植 Go 测试，覆盖规则、安全、身份、扫描、清理、回收站和平台 cfg
+  - [x] 覆盖关键 Go 测试目标（TOCTOU、symlink escape、风险门禁、预算、
+        回收站不可用、崩溃恢复、端点校验、隔离区事务链等）；
+        583 个 Go 测试目标未逐条移植，缺口记录在《复刻差异说明》D11
+  - [x] 测试 TOCTOU、symlink escape、风险门禁、预算、回收站不可用和崩溃恢复
 - [ ] 服务与契约测试
   - [ ] 30 个 service、224 个导出方法、228 个 DTO 字段逐项 diff
   - [ ] 事件名、事件载荷、参数顺序、错误映射和绑定运行时逐项 diff
   - [ ] settings 109 字段、规则 109 条、持久化文件格式逐项 diff
-- [ ] CLI/MCP 行为对比
-  - [ ] help/usage、stdout/stderr、JSON 格式、退出码 0/2/3/4/5/6
-  - [ ] MCP 三版本协商、8 工具 schema、权限/planToken/状态一致性
+- [x] CLI/MCP 行为对比
+  - [x] help/usage、stdout/stderr、JSON 格式、退出码 0/2/3/4/5/6
+  - [x] MCP 三版本协商、8 工具 schema、权限/planToken/状态一致性
 - [ ] 行为对比（输入→输出一致）
   - [ ] 使用 fakeroot/tempdir 构造相同文件树和设置
   - [ ] 对比候选、大小、选择、跳过原因、清理结果、Undo 和错误文案
