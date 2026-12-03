@@ -8,7 +8,7 @@ use crate::gitstate::{self, State};
 use crate::rule::Registry;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// 项目进入报告的默认门槛，避免列出几十个空项目。
 pub const MIN_PROJECT_MB: i64 = 50;
@@ -55,7 +55,8 @@ pub struct Report {
     pub safe_bytes: i64,
     #[serde(rename = "countsByVerdict")]
     pub counts: BTreeMap<String, i64>,
-    #[serde(default)]
+    /// 无项目时给出提示；为空时不下发该键（对齐 Go 版 omitempty）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 
@@ -184,11 +185,11 @@ pub fn discover(reg: &Registry, roots: &[String], min_mb: i64) -> Report {
         ..Report::default()
     };
     let min_bytes = min_mb << 20;
-    let mut projects: Vec<Project> = by_root.into_values().collect();
+    let mut projects: Vec<Project> = by_root
+        .into_values()
+        .filter(|p| p.total_bytes >= min_bytes)
+        .collect();
     for p in &mut projects {
-        if p.total_bytes < min_bytes {
-            continue;
-        }
         p.caches
             .sort_by_key(|c| std::cmp::Reverse(c.size_bytes));
         p.git = inspector.inspect(&p.root);
@@ -210,56 +211,55 @@ pub fn discover(reg: &Registry, roots: &[String], min_mb: i64) -> Report {
     report
 }
 
-/// 在 base 下按标记文件/子目录发现候选目录。
+/// 在 base 下按标记文件/子目录发现候选目录（复用 scan 的共享发现语义）。
 fn discover_dirs(base: &str, marker: &str, subdir: &str, depth: i64) -> Vec<String> {
-    let mut out = Vec::new();
-    let base_path = Path::new(base);
-    if !base_path.is_dir() {
-        return out;
+    if marker.is_empty() || subdir.is_empty() {
+        return Vec::new();
     }
-    let max_depth = if depth > 0 { depth as usize } else { 2 };
-    for entry in walkdir::WalkDir::new(base_path)
-        .max_depth(max_depth)
-        .follow_links(false)
+    let max_depth = if depth > 0 {
+        depth as usize
+    } else {
+        crate::scan::DEFAULT_DISCOVER_DEPTH
+    };
+    crate::scan::discover_project_dirs(&[PathBuf::from(base)], marker, subdir, max_depth)
         .into_iter()
-        .flatten()
-    {
-        if !entry.file_type().is_dir() {
-            continue;
-        }
-        if entry.path() == base_path {
-            continue;
-        }
-        let dir = entry.path();
-        if !marker.is_empty() && !dir.join(marker).exists() {
-            continue;
-        }
-        if !subdir.is_empty() {
-            let candidate = dir.join(subdir);
-            if candidate.is_dir() {
-                out.push(candidate.to_string_lossy().into_owned());
-            }
-            continue;
-        }
-        out.push(dir.to_string_lossy().into_owned());
-    }
-    out
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }
 
-/// 统计目录大小与文件数。
 fn measure_dir(root: &Path) -> (i64, i64) {
+    // 对齐 Go 版 scan.MeasurePath：不跟随符号链接（只计链接自身）；
+    // 硬链接按 inode 只计一次，避免重复计入可回收空间；目录本身计入条目数。
     let mut size = 0i64;
     let mut count = 0i64;
+    let mut seen: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
     for entry in walkdir::WalkDir::new(root)
         .follow_links(false)
         .into_iter()
         .flatten()
     {
-        if !entry.file_type().is_file() {
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if entry.file_type().is_symlink() {
+            count += 1;
             continue;
         }
+        if meta.is_dir() {
+            count += 1;
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // 同一 inode 已计入：大小与条目数都不重复计（对齐 Go 版）。
+            if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
+                continue;
+            }
+        }
+        size += meta.len() as i64;
         count += 1;
-        size += entry.metadata().map(|m| m.len() as i64).unwrap_or(0);
     }
     (size, count)
 }

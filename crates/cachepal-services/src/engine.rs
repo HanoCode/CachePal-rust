@@ -890,6 +890,7 @@ fn risk_str(r: Risk) -> &'static str {
 fn kind_str(k: cachepal_core::rule::Kind) -> &'static str {
     use cachepal_core::rule::Kind::*;
     match k {
+        Unset => "other",
         Cache => "cache",
         Session => "session",
         Plugin => "plugin",

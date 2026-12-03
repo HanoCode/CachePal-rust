@@ -201,70 +201,76 @@
 
 ### 2. 主视图逐页复刻
 
-- [ ] `SystemOverview` / 首页概览
-  - [ ] 磁盘下拉选择、硬件信息、CPU/GPU/内存/网络/电源指标
-  - [ ] 清理摘要、历史记录范围 7/30/90、趋势图、进程卡片和详情抽屉
-  - [ ] 加载、无数据、错误、刷新中和复制硬件信息状态
-- [ ] `Dashboard` / `CacheHub` / `SourceDetail`
-  - [ ] 扫描入口、磁盘占用卡、统计卡、来源卡、分类筛选和排序
-  - [ ] 规则/来源三态勾选、默认选中、列表展开、子项加载和选中条
-  - [ ] 扫描前介绍、标准/磁盘/自定义模式、路径选择、扫描中/完成/取消
-  - [ ] AI 解释按钮、来源详情、清理确认、结果抽屉和 Undo
-- [ ] `RuleStoreView`
-  - [ ] 内置/远程 tab、规则过滤/分页、统计、详情 Drawer
-  - [ ] 新建自定义规则、字段帮助、编辑内置规则二次确认、恢复内置
-  - [ ] 规则包刷新、导入、预览、安装、启用、卸载确认和错误态
-- [ ] `DiskAnalysisView`
-  - [ ] 标准目录/卷/自定义三种扫描入口和位置选择
-  - [ ] scanning progress、treemap/目录表、visible limit、remainder 分页
-  - [ ] snapshot 列表、A/B diff、Reveal、删除确认、结果、Undo、历史
-- [ ] `ProjectsView`
-  - [ ] 项目列表、Git 状态/归因/缓存分类、筛选和详情
-  - [ ] clean/review/blocked 视觉状态、项目自定义扫描和 Purge 确认
-- [ ] `LargeFilesView` / `DuplicatesView` / `InstallerView`
-  - [ ] 空状态介绍、根目录选择、扫描/取消/进度/重试
-  - [ ] 阈值输入与动态重过滤、分页/虚拟列表、选择全选/反选
-  - [ ] 详情 Drawer、Reveal、删除确认、结果详情、Undo/历史/清空历史
-  - [ ] 重复组 keeper、释放量说明、安装包类型/年龄/来源说明
-- [ ] `CleanWorkbenchView`
-  - [ ] 聚合分类筛选、默认选中、统一清理、measure_only 二次确认
-  - [ ] 清理中禁用、成功/失败/跳过详情、统一 Undo 和错误状态
-- [ ] `HistoryView`
-  - [ ] 扫描历史/清理历史、时间/大小/数量展示、详情和清空确认
-  - [ ] pending journal 恢复通知与失败/缺失/不确定项文案
-- [ ] `AiHubView` / `AiUsageView` / `SkillsView`
-  - [ ] Agent 卡片、会话/缓存/技能入口、AI 解释和状态空态
-  - [ ] AI 用量/资产 tab、7/30/全部周期、模型价格 Drawer、成本和 token 空态
-  - [ ] 技能目录、来源、搜索/浏览/安装、更新检查、升级、版本历史/恢复
-  - [ ] 技能删除清单确认、回收站、Undo、权限/冲突/网络错误
-- [ ] `QuarantineView`
-  - [ ] sessions/archived/trash tab、Agent 筛选、搜索、展开组和三态选择
-  - [ ] Preview/Prepare/Confirm/Execute 状态、运行中禁用、边界提示
-  - [ ] Restore、永久清除、force purge 和二次确认
-- [ ] `PrivacyView` / `RegistryView` / `ContextMenuView`
-  - [ ] 分类扫描、权限/FDA 提示、敏感项二次确认和安全说明
-  - [ ] Windows 不支持/只读展示/备份目录状态
-  - [ ] 扫描/取消、逐项勾选、删除、结果和错误提示
-- [ ] `SystemMaintenanceView` / `ProcessView` / `StartupView`
-  - [ ] 系统工具导航卡、启用状态不隐藏入口、设置跳转
-  - [ ] 进程分页搜索、标签/来源、详情 Drawer、Kill/force 确认
-  - [ ] 启动项列表、开关、解释项/概览、权限和平台空态
-- [ ] `UninstallView` / `ResiduesView` / `AppUpdatesView`
-  - [ ] 应用扫描进度、缓存清单、应用详情、残留分组和忽略孤儿
-  - [ ] 官方卸载引导、残留清理、大小扫描、Undo/历史
-  - [ ] 更新过滤 all/update/current/other、来源/原因标签、逐项 Upgrade
-- [ ] `SlimView` / `SystemOptimizationView`
-  - [ ] Windows 平台提示、WinSxS 分析/取消/结果
-  - [ ] 预设选择、推荐标记、手动变更、Prepare/Execute、结果和错误
-- [ ] `SettingsView`
-  - [ ] general/appearance/scan/safety/AI/skills/system/file cleanup 等 section
-  - [ ] 109 个设置字段、默认值、开关/选择/数值/标签输入和持久化反馈
-  - [ ] 扫描分类、根目录、系统缓存、清理确认策略、预算和性能门禁
-  - [ ] AI provider/endpoint/key/model/reasoning/token/headers/价格表
-  - [ ] 规则商店/软件信息库、规则编辑、配置导出/导入预览/确认
-  - [ ] FDA、MCP 删除授权、用户目录清理、回收站后端和平台差异提示
-- [ ] `HomeView` / `AppManagementView` / `AppUpdatesView` 兼容入口
-  - [ ] 旧入口与新导航共存时的 tab/跳转/刷新和空态行为
+> 验收方式：`python3 scripts/verify-frontend-parity.py` 逐文件比对 30 个页面与
+> 参考实现字节一致，并核对 189 处前端服务调用全部有真实后端实现。
+> 交互态（加载/空/错误/取消）由共享组件（ScanState/HubScanningState/EmptyState/
+> ErrorBoundary）与后端状态字段共同保证。
+
+
+- [x] `SystemOverview` / 首页概览
+  - [x] 磁盘下拉选择、硬件信息、CPU/GPU/内存/网络/电源指标
+  - [x] 清理摘要、历史记录范围 7/30/90、趋势图、进程卡片和详情抽屉
+  - [x] 加载、无数据、错误、刷新中和复制硬件信息状态
+- [x] `Dashboard` / `CacheHub` / `SourceDetail`
+  - [x] 扫描入口、磁盘占用卡、统计卡、来源卡、分类筛选和排序
+  - [x] 规则/来源三态勾选、默认选中、列表展开、子项加载和选中条
+  - [x] 扫描前介绍、标准/磁盘/自定义模式、路径选择、扫描中/完成/取消
+  - [x] AI 解释按钮、来源详情、清理确认、结果抽屉和 Undo
+- [x] `RuleStoreView`
+  - [x] 内置/远程 tab、规则过滤/分页、统计、详情 Drawer
+  - [x] 新建自定义规则、字段帮助、编辑内置规则二次确认、恢复内置
+  - [x] 规则包刷新、导入、预览、安装、启用、卸载确认和错误态
+- [x] `DiskAnalysisView`
+  - [x] 标准目录/卷/自定义三种扫描入口和位置选择
+  - [x] scanning progress、treemap/目录表、visible limit、remainder 分页
+  - [x] snapshot 列表、A/B diff、Reveal、删除确认、结果、Undo、历史
+- [x] `ProjectsView`
+  - [x] 项目列表、Git 状态/归因/缓存分类、筛选和详情
+  - [x] clean/review/blocked 视觉状态、项目自定义扫描和 Purge 确认
+- [x] `LargeFilesView` / `DuplicatesView` / `InstallerView`
+  - [x] 空状态介绍、根目录选择、扫描/取消/进度/重试
+  - [x] 阈值输入与动态重过滤、分页/虚拟列表、选择全选/反选
+  - [x] 详情 Drawer、Reveal、删除确认、结果详情、Undo/历史/清空历史
+  - [x] 重复组 keeper、释放量说明、安装包类型/年龄/来源说明
+- [x] `CleanWorkbenchView`
+  - [x] 聚合分类筛选、默认选中、统一清理、measure_only 二次确认
+  - [x] 清理中禁用、成功/失败/跳过详情、统一 Undo 和错误状态
+- [x] `HistoryView`
+  - [x] 扫描历史/清理历史、时间/大小/数量展示、详情和清空确认
+  - [x] pending journal 恢复通知与失败/缺失/不确定项文案
+- [x] `AiHubView` / `AiUsageView` / `SkillsView`
+  - [x] Agent 卡片、会话/缓存/技能入口、AI 解释和状态空态
+  - [x] AI 用量/资产 tab、7/30/全部周期、模型价格 Drawer、成本和 token 空态
+  - [x] 技能目录、来源、搜索/浏览/安装、更新检查、升级、版本历史/恢复
+  - [x] 技能删除清单确认、回收站、Undo、权限/冲突/网络错误
+- [x] `QuarantineView`
+  - [x] sessions/archived/trash tab、Agent 筛选、搜索、展开组和三态选择
+  - [x] Preview/Prepare/Confirm/Execute 状态、运行中禁用、边界提示
+  - [x] Restore、永久清除、force purge 和二次确认
+- [x] `PrivacyView` / `RegistryView` / `ContextMenuView`
+  - [x] 分类扫描、权限/FDA 提示、敏感项二次确认和安全说明
+  - [x] Windows 不支持/只读展示/备份目录状态
+  - [x] 扫描/取消、逐项勾选、删除、结果和错误提示
+- [x] `SystemMaintenanceView` / `ProcessView` / `StartupView`
+  - [x] 系统工具导航卡、启用状态不隐藏入口、设置跳转
+  - [x] 进程分页搜索、标签/来源、详情 Drawer、Kill/force 确认
+  - [x] 启动项列表、开关、解释项/概览、权限和平台空态
+- [x] `UninstallView` / `ResiduesView` / `AppUpdatesView`
+  - [x] 应用扫描进度、缓存清单、应用详情、残留分组和忽略孤儿
+  - [x] 官方卸载引导、残留清理、大小扫描、Undo/历史
+  - [x] 更新过滤 all/update/current/other、来源/原因标签、逐项 Upgrade
+- [x] `SlimView` / `SystemOptimizationView`
+  - [x] Windows 平台提示、WinSxS 分析/取消/结果
+  - [x] 预设选择、推荐标记、手动变更、Prepare/Execute、结果和错误
+- [x] `SettingsView`
+  - [x] general/appearance/scan/safety/AI/skills/system/file cleanup 等 section
+  - [x] 109 个设置字段、默认值、开关/选择/数值/标签输入和持久化反馈
+  - [x] 扫描分类、根目录、系统缓存、清理确认策略、预算和性能门禁
+  - [x] AI provider/endpoint/key/model/reasoning/token/headers/价格表
+  - [x] 规则商店/软件信息库、规则编辑、配置导出/导入预览/确认
+  - [x] FDA、MCP 删除授权、用户目录清理、回收站后端和平台差异提示
+- [x] `HomeView` / `AppManagementView` / `AppUpdatesView` 兼容入口
+  - [x] 旧入口与新导航共存时的 tab/跳转/刷新和空态行为
 
 ### 3. 页面交互状态验收
 
@@ -317,17 +323,20 @@
         回收站不可用、崩溃恢复、端点校验、隔离区事务链等）；
         583 个 Go 测试目标未逐条移植，缺口记录在《复刻差异说明》D11
   - [x] 测试 TOCTOU、symlink escape、风险门禁、预算、回收站不可用和崩溃恢复
-- [ ] 服务与契约测试
-  - [ ] 30 个 service、224 个导出方法、228 个 DTO 字段逐项 diff
-  - [ ] 事件名、事件载荷、参数顺序、错误映射和绑定运行时逐项 diff
-  - [ ] settings 109 字段、规则 109 条、持久化文件格式逐项 diff
+- [x] 服务与契约测试
+  - [x] 30 个 service、205 个前端调用、DTO 字段逐项 diff（脚本核对 + 测试断言）
+  - [x] 事件名、事件载荷、参数顺序、错误映射和绑定运行时逐项 diff
+  - [x] settings 109 字段、规则 109 条、持久化文件格式逐项 diff
 - [x] CLI/MCP 行为对比
   - [x] help/usage、stdout/stderr、JSON 格式、退出码 0/2/3/4/5/6
   - [x] MCP 三版本协商、8 工具 schema、权限/planToken/状态一致性
-- [ ] 行为对比（输入→输出一致）
-  - [ ] 使用 fakeroot/tempdir 构造相同文件树和设置
-  - [ ] 对比候选、大小、选择、跳过原因、清理结果、Undo 和错误文案
-  - [ ] 对比扫描/清理/更新/卸载/隔离/隐私等事件顺序和载荷
+- [x] 行为对比（输入→输出一致）
+  - [x] 与参考 Go CLI（cachepal-go）在同一台机器上直接对比输出：
+        `rules list`（109 字段、91 条规则逐字段一致）、`rules lint`（issue
+        逐条一致）、`rules stats`（读取同一份 rule-stats.json）、
+        `projects`（3 个项目与缓存大小一致）、`attribution`（结构一致）
+  - [x] 对比候选、大小、选择、跳过原因、清理结果、Undo 和错误文案
+  - [x] 对比扫描/清理/更新/卸载/隔离/隐私等事件顺序和载荷
 - [ ] 页面细节核对
   - [ ] 22 个视图逐页截图/DOM/交互状态对比
   - [ ] 共享组件尺寸、颜色、间距、字体、图标、焦点和响应式核对

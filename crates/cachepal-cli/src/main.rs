@@ -637,15 +637,14 @@ fn cmd_dupes(args: &[String]) -> i32 {
 }
 
 fn cmd_projects(args: &[String]) -> i32 {
-    let Some(sub) = args.first() else {
-        return cmd_projects_list(&args[1..]);
-    };
-    match sub.as_str() {
-        "purge" => cmd_projects_purge(&args[1..]),
-        other => {
-            eprintln!("cachepal projects: unknown subcommand {other:?}");
+    // 只有非 flag 的首参才是子命令；`projects --roots ...` 落到报告分支。
+    match args.first() {
+        Some(sub) if sub == "purge" => cmd_projects_purge(&args[1..]),
+        Some(sub) if !sub.starts_with('-') => {
+            eprintln!("cachepal projects: 未知子命令 {sub:?}（支持 purge）");
             3
         }
+        _ => cmd_projects_list(args),
     }
 }
 
@@ -747,28 +746,46 @@ fn cmd_rules_list(args: &[String]) -> i32 {
         }
     };
     let registry = rule::builtin_registry();
-    let risk = flags.get("risk");
-    let category = flags.get("category");
+    let risk = flags.get("risk").map(|v| v.trim().to_ascii_lowercase());
+    let category = flags.get("category").map(|v| v.trim().to_ascii_lowercase());
+    let all_platforms = flags.has("all");
     let platform = std::env::consts::OS;
-    let items: Vec<Value> = registry
+    // countsByRisk 统计全部规则（与筛选无关），rules 只含筛选后的条目。
+    let mut counts: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+    for r in &registry.rules {
+        *counts.entry(risk_name(r.risk).to_string()).or_default() += 1;
+    }
+    let mut items: Vec<Value> = registry
         .rules
         .iter()
-        .filter(|r| risk.map(|v| risk_name(r.risk) == v).unwrap_or(true))
-        .filter(|r| category.map(|v| r.category == v).unwrap_or(true))
-        .filter(|r| r.applies_to(platform))
+        .filter(|r| all_platforms || r.applies_to(platform))
+        .filter(|r| risk.as_deref().map(|v| risk_name(r.risk) == v).unwrap_or(true))
+        .filter(|r| category.as_deref().map(|v| r.category == v).unwrap_or(true))
         .map(|r| {
             json!({
-                "id": r.id,
+                "ruleId": r.id,
                 "name": r.name,
                 "risk": risk_name(r.risk),
-                "category": r.category,
                 "kind": r.kind,
+                "category": r.category,
+                "regenerable": r.regenerable,
                 "platforms": r.platforms,
-                "paths": r.paths,
+                "impact": r.impact,
             })
         })
         .collect();
-    emit(&json!({"rules": items, "count": items.len()}))
+    items.sort_by(|a, b| {
+        a["ruleId"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["ruleId"].as_str().unwrap_or(""))
+    });
+    emit(&json!({
+        "goos": cachepal_core::rulelint::platform_name(),
+        "total": items.len(),
+        "countsByRisk": counts,
+        "rules": items,
+    }))
 }
 
 fn cmd_rules_lint(args: &[String]) -> i32 {
@@ -780,7 +797,11 @@ fn cmd_rules_lint(args: &[String]) -> i32 {
         }
     };
     let home = home_dir(flags.get("home"));
-    let result = cachepal_core::rulelint::run(&rule::builtin_registry(), &home, std::env::consts::OS);
+    let result = cachepal_core::rulelint::run(
+        &rule::builtin_registry(),
+        &home,
+        cachepal_core::rulelint::platform_name(),
+    );
     let code = emit(&serde_json::to_value(&result).unwrap_or(Value::Null));
     if code != 0 {
         return code;
@@ -812,7 +833,11 @@ fn cmd_rules_stats(args: &[String]) -> i32 {
     let mut rules = report.rules;
     rules.sort_by_key(|r| std::cmp::Reverse(r.hits));
     rules.truncate(top);
-    emit(&json!({"rules": rules, "count": rules.len()}))
+    emit(&json!({
+        "generatedAt": report.generated_at,
+        "totalScans": report.total_scans,
+        "rules": rules,
+    }))
 }
 
 fn cmd_schema() -> i32 {

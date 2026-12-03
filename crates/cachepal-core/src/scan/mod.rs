@@ -400,48 +400,106 @@ fn discover_paths(rule: &Rule, home: &Path) -> Vec<PathBuf> {
     } else {
         rule.discover_roots.clone()
     };
-    let marker = rule.discover_marker.as_str();
-    let subdir = rule.discover_subdir.as_str();
-    if marker.is_empty() || subdir.is_empty() {
-        return Vec::new();
-    }
     let depth = if rule.discover_depth > 0 {
-        rule.discover_depth
+        rule.discover_depth as usize
     } else {
-        6
+        DEFAULT_DISCOVER_DEPTH
     };
-    let mut found = Vec::new();
+    let expanded: Vec<PathBuf> = roots.iter().map(|r| expand_home(r, home)).collect();
+    discover_project_dirs(&expanded, &rule.discover_marker, &rule.discover_subdir, depth)
+}
+
+/// 发现时不进入的目录名：依赖、版本库，以及各平台的用户数据目录。
+const DISCOVER_SKIP_NAMES: &[&str] = &[
+    "node_modules",
+    ".git",
+    "Library", // macOS 用户库
+    "AppData", // Windows 用户数据
+    "$RECYCLE.BIN",
+    "System Volume Information",
+];
+
+/// 规则未声明 discover_depth 时的最大搜索深度。
+pub const DEFAULT_DISCOVER_DEPTH: usize = 6;
+
+/// 单次发现最多遍历的条目数，避免在超大目录树上长时间阻塞。
+const DISCOVER_MAX_VISIT: usize = 200_000;
+
+/// 在 roots 下查找包含 marker 文件的项目目录，返回其 subdir 子目录的绝对路径。
+///
+/// 只返回真实存在的目录；不跟随符号链接；遍历受深度与条目数上限约束。
+/// 隐藏目录、依赖与版本库目录、平台用户数据目录，以及输出目录本身都不进入。
+pub fn discover_project_dirs(
+    roots: &[PathBuf],
+    marker: &str,
+    subdir: &str,
+    max_depth: usize,
+) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
     let mut visited = 0usize;
-    for raw in roots {
-        let root = expand_home(&raw, home);
-        if !root.is_dir() {
+    for root in roots {
+        let Ok(root_meta) = std::fs::symlink_metadata(root) else {
+            continue;
+        };
+        if !root_meta.is_dir() || root_meta.file_type().is_symlink() {
             continue;
         }
-        for entry in walkdir::WalkDir::new(&root)
-            .follow_links(false)
-            .max_depth(depth as usize + 1)
-        {
-            if visited >= 200_000 {
+        let mut walker = walkdir::WalkDir::new(root).follow_links(false).into_iter();
+        while let Some(item) = walker.next() {
+            if visited >= DISCOVER_MAX_VISIT {
                 break;
             }
-            visited += 1;
-            let Ok(entry) = entry else {
+            let Ok(entry) = item else {
                 continue;
             };
-            if entry.file_type().is_symlink()
-                || !entry.file_type().is_file()
-                || entry.file_name() != marker
-            {
+            visited += 1;
+            if entry.file_type().is_dir() {
+                if entry.path() == root.as_path() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let prune = name.starts_with('.')
+                    || DISCOVER_SKIP_NAMES.contains(&name.as_str())
+                    || name == subdir
+                    || depth_of(root, entry.path()) > max_depth;
+                if prune {
+                    // 剪掉整枝，不再进入。
+                    walker.skip_current_dir();
+                }
                 continue;
             }
-            let target = entry.path().parent().unwrap_or(Path::new(".")).join(subdir);
-            if target.is_dir() && !target.is_symlink() && !found.contains(&target) {
+            if entry.file_name() != marker || !entry.file_type().is_file() {
+                continue;
+            }
+            let target = entry
+                .path()
+                .parent()
+                .unwrap_or(Path::new("."))
+                .join(subdir);
+            let Ok(ti) = std::fs::symlink_metadata(&target) else {
+                continue;
+            };
+            if !ti.is_dir() || ti.file_type().is_symlink() {
+                continue;
+            }
+            if !found.contains(&target) {
                 found.push(target);
             }
         }
     }
     found.sort();
     found
+}
+
+/// 路径 p 相对 root 的目录层数；root 本身为 0。
+fn depth_of(root: &Path, p: &Path) -> usize {
+    let Ok(rel) = p.strip_prefix(root) else {
+        return 0;
+    };
+    if rel.as_os_str().is_empty() {
+        return 0;
+    }
+    rel.components().count()
 }
 
 fn expand_home(raw: &str, home: &Path) -> PathBuf {

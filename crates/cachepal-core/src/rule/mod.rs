@@ -67,19 +67,23 @@ impl Risk {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// 规则未声明 kind（仅在解析期出现；对外一律走 effective_kind）。
     #[default]
+    Unset,
     Cache,
     Session,
     Plugin,
     Skill,
     Mcp,
     Codegraph,
+    #[serde(rename = "depcache")]
     DepCache,
     Log,
     Temp,
     Worktree,
     Model,
     Config,
+    #[serde(rename = "credential")]
     Cred,
     Snapshot,
     Version,
@@ -90,7 +94,9 @@ impl Kind {
     /// 兼容旧 TOML 的 data_type 键。
     pub fn parse_legacy(s: &str) -> Option<Self> {
         match s {
-            "cache" => Some(Self::Cache),
+            // 旧 data_type="cache" 对应 Go 版的 KindDepCache（依赖缓存），
+            // 不是显式的 kind="cache"。
+            "cache" => Some(Self::DepCache),
             "session" => Some(Self::Session),
             "plugin" => Some(Self::Plugin),
             "skill" => Some(Self::Skill),
@@ -134,7 +140,9 @@ pub struct Rule {
     pub regenerable: bool,
     #[serde(default)]
     pub platforms: Vec<String>,
-    #[serde(default)]
+    /// 规则类型；未声明时保持 `Other`，由 legacy `data_type` 推导
+    /// （对齐 Go 版 EffectiveKind：只有 kind 缺省时才回退）。
+    #[serde(default = "default_rule_kind")]
     pub kind: Kind,
     /// 兼容 pre-existing `data_type` 键。
     #[serde(default, rename = "data_type")]
@@ -241,10 +249,10 @@ impl Default for Rule {
 
 impl Rule {
     pub fn effective_kind(&self) -> Kind {
-        if self.kind != Kind::Other {
-            return self.kind;
+        match self.kind {
+            Kind::Unset => Kind::parse_legacy(&self.legacy_data_type).unwrap_or(Kind::Other),
+            other => other,
         }
-        Kind::parse_legacy(&self.legacy_data_type).unwrap_or(Kind::Other)
     }
 
     pub fn effective_mode(&self) -> PathMode {
@@ -333,6 +341,11 @@ fn default_version() -> i32 {
     1
 }
 
+/// 规则未声明 kind 时的占位值：表示「未声明」，由 data_type 推导。
+fn default_rule_kind() -> Kind {
+    Kind::Unset
+}
+
 impl Registry {
     /// 解析 TOML 并补全可安全推断的默认值（对齐 Go Normalize）。
     pub fn normalize(data: &str) -> CoreParseResult<Self> {
@@ -345,7 +358,7 @@ impl Registry {
             if !rule.paths.is_empty() && !rule.is_command_based() && rule.mode.is_none() {
                 rule.mode = Some(PathMode::Contents);
             }
-            if rule.kind == Kind::Other
+            if rule.kind == Kind::Unset
                 && !rule.legacy_data_type.is_empty()
                 && let Some(k) = Kind::parse_legacy(&rule.legacy_data_type)
             {
@@ -635,6 +648,7 @@ pub fn builtin_registry() -> Registry {
         include_str!("../../rules/jetbrains.toml"),
         include_str!("../../rules/jetbrains_unix.toml"),
         include_str!("../../rules/jvm.toml"),
+        include_str!("../../rules/linux_system.toml"),
         include_str!("../../rules/local_models.toml"),
         include_str!("../../rules/npm.toml"),
         include_str!("../../rules/npm_npx.toml"),
@@ -648,7 +662,6 @@ pub fn builtin_registry() -> Registry {
         include_str!("../../rules/sccache.toml"),
         include_str!("../../rules/social.toml"),
         include_str!("../../rules/system.toml"),
-        include_str!("../../rules/linux_system.toml"),
         include_str!("../../rules/uv.toml"),
         include_str!("../../rules/vscode.toml"),
         include_str!("../../rules/vscode_darwin.toml"),

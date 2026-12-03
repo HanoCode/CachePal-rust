@@ -11,7 +11,7 @@
 //!     不读 PATH；
 //!  2. 超时：所有工具调用都带上限，避免一个卡死的工具拖住整个应用。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -87,6 +87,24 @@ pub fn lookup(name: &str) -> Result<String, String> {
         return Ok(s);
     }
     Err(format!("在系统目录中找不到 {name}"))
+}
+
+/// 只判断工具是否存在（不执行）：按 PATH 顺序解析可执行文件。
+///
+/// 仅用于「清理命令是否已安装」这类存在性判断——规则体���与提示文本，
+/// 不会用解析结果去执行命令，因此不引入 PATH 劫持的执行面。
+pub fn exists_in_path(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    if name.contains('/') {
+        return Path::new(name).is_file();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| {
+        let candidate = dir.join(name);
+        candidate.is_file()
+    })
 }
 
 /// 执行工具并返回合并输出。找不到工具时返回明确错误。

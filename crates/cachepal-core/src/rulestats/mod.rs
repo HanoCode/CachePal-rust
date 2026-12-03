@@ -12,23 +12,29 @@ pub struct Hit {
     pub items: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleStat {
     #[serde(rename = "ruleId")]
     pub rule_id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub scans: u64,
     pub hits: u64,
+    #[serde(rename = "hitRate")]
     pub hit_rate: f64,
     pub bytes: i64,
     pub items: i64,
+    #[serde(rename = "lastBytes")]
     pub last_bytes: i64,
-    #[serde(default)]
+    #[serde(rename = "lastHitAt", default, skip_serializing_if = "String::is_empty")]
     pub last_hit_at: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Report {
+    #[serde(rename = "generatedAt")]
     pub generated_at: String,
+    #[serde(rename = "totalScans")]
     pub total_scans: u64,
     pub rules: Vec<RuleStat>,
 }
@@ -112,10 +118,15 @@ pub fn default_path(state_dir: &Path) -> PathBuf {
 }
 
 /// 规则统计的状态目录（默认在用户配置目录下）。
+/// 状态目录：优先 `UserConfigDir/CachePal`，失败回退 `~/.cachepal`（对齐 Go 版）。
 pub fn state_dir() -> PathBuf {
     dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("cachepal")
+        .map(|d| d.join("CachePal"))
+        .unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".cachepal")
+        })
 }
 
 #[cfg(test)]

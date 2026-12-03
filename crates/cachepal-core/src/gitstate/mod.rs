@@ -36,7 +36,7 @@ pub struct State {
     #[serde(rename = "idleDays")]
     pub idle_days: i64,
     /// 非空表示无法判定（git 缺失、目录不可读、命令超时）。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
 }
 
@@ -139,12 +139,15 @@ pub fn inspect(dir: &str) -> State {
     if let Ok(out) = run_git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]) {
         st.branch = out;
     }
-    if let Ok(out) = run_git(&root, &["status", "--porcelain"]) {
+    // -uno：只看已跟踪文件。未跟踪文件里通常就有刚生成的构建产物，
+    // 把它们算成「有未提交改动」会让每个项目都变成 dirty。
+    if let Ok(out) = run_git(&root, &["status", "--porcelain=v1", "-uno"]) {
         let dirty_files = count_lines(&out);
         st.dirty_files = dirty_files;
         st.dirty = dirty_files > 0;
     }
-    if let Ok(out) = run_git(&root, &["rev-list", "--count", "@{upstream}..HEAD"]) {
+    // 没有上游时 rev-list 会失败，这不是错误，只是「无从判断」。
+    if let Ok(out) = run_git(&root, &["rev-list", "--count", "@{u}..HEAD"]) {
         st.ahead = out.trim().parse().unwrap_or(0);
     }
     if let Ok(out) = run_git(&root, &["log", "-1", "--format=%cI"]) {

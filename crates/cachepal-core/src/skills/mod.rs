@@ -191,7 +191,7 @@ fn measure(root: &Path, info: &mut SkillInfo) {
 /// 扫描技能根目录的直接子项；目录不存在是常态，逐项容错。
 pub fn scan(dirs: &[String], home: &str) -> SkillSummary {
     let mut sum = SkillSummary {
-        scanned_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        scanned_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         ..SkillSummary::default()
     };
     let mut seen = std::collections::HashSet::new();
