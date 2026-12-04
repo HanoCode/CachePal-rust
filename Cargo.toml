@@ -17,3 +17,4 @@ repository = "https://github.com/HanoCode/CachePal"
 
 [workspace.dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+rig = { version = "0.47", default-features = false, features = ["reqwest"] }

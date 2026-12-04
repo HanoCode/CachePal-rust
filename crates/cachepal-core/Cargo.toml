@@ -14,9 +14,11 @@ glob = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 sha2 = "0.10"
-reqwest = { version = "0.13", default-features = false, features = ["json", "blocking", "__rustls"] }
-# 直接依赖 rustls（ring 后端），配合 reqwest 的 __rustls 特性避免 aws-lc-sys 的 C 编译。
+reqwest = { version = "0.13", default-features = false, features = ["json", "blocking", "rustls-no-provider"] }
+# 直接依赖 rustls（ring 后端），配合 reqwest 的 rustls-no-provider 特性避免
+# aws-lc-sys 的 C 编译；证书校验走平台验证器。
 rustls = { workspace = true }
+rustls-platform-verifier = "0.6"
 hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
 regex = "1"

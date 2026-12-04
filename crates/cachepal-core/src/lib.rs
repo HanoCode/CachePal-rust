@@ -45,6 +45,7 @@ pub mod sysmaint_startup;
 pub mod sysmaint_refresh;
 pub mod sysmaint_slim;
 pub mod sysmaint_uninstall;
+pub mod sysres;
 pub mod sysstatus;
 pub mod trash;
 pub mod update;

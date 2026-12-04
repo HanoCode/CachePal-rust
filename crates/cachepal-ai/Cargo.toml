@@ -7,9 +7,12 @@ license.workspace = true
 
 [dependencies]
 cachepal-core = { path = "../cachepal-core" }
+rig = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
-# 直接依赖 rustls（ring 后端），配合 reqwest 的 __rustls 特性避免 aws-lc-sys 的 C 编译。
+# 直接依赖 rustls（ring 后端），配合 reqwest 的 rustls-no-provider 特性避免
+# aws-lc-sys 的 C 编译；证书校验走平台验证器。
 rustls = { workspace = true }
+rustls-platform-verifier = "0.6"
 hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

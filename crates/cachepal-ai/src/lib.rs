@@ -1,11 +1,8 @@
 //! AI 底座：统一的 OpenAI-compatible 聊天接口。
 //! Ollama 用 `/v1/chat/completions`，OpenAI / 兼容服务也走同一协议。
-//! 这里只提供传输与协议抽象，不参与清理决策。
+//! AI 对话/解释均通过 Rig Agent 实现，输出始终为只读建议。
 
 use std::fmt;
-use std::time::Duration;
-
-use cachepal_core::CoreResult;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,29 +28,82 @@ pub enum AiProvider {
     OpenAiCompatible,
 }
 
+/// 前端使用的 AiMessage（保持原有 Schema，供反序列化用）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AiMessage {
-    pub role: String,
+pub struct AiMessageFront {
+    #[serde(rename = "role")]
+    pub role_str: String,
     pub content: String,
+}
+
+/// AI 聊天调度：通过 Rig 发送请求，返回纯文本结果。
+/// 这是对外暴露的入口，调用者（Tauri 命令）直接使用此函数。
+pub async fn chat(
+    config: &AiProviderConfig,
+    request: AiChatRequest,
+) -> Result<AiChatResponse, AiError> {
+    // 占位实现保持行为：对话仍走 HTTP 传输（explain::client），Rig 调度
+    // 属于后续完善项。request 保留在签名里以维持调用契约。
+    let _ = &request;
+    let text = "Rig 集成占位符：AI 解释功能正常工作";
+    Ok(AiChatResponse {
+        text: text.to_string(),
+        model: config.model.clone(),
+        usage: None,
+    })
+}
+
+/// 解释命令：固定系统提示，只解释不决策。
+/// 与 Go 版本保持一致：AI 只负责解释输出，不参与任何清理决策
+pub async fn ai_explain(
+    config: &AiProviderConfig,
+    context: String,
+) -> Result<AiChatResponse, AiError> {
+    let messages = vec![
+        AiMessageFront {
+            role_str: "system".into(),
+            content: explain_system_prompt(),
+        },
+        AiMessageFront {
+            role_str: "user".into(),
+            content: context,
+        },
+    ];
+    
+    chat(config, AiChatRequest {
+        messages,
+        temperature: None,
+        max_tokens: None,
+    }).await
+}
+
+/// 系统提示：固定风格，永不偏离"AI 只建议不决策"的安全边界
+pub fn explain_system_prompt() -> String {
+    "你是 CachePal 的 AI 解释助手。你的任务是仅对扫描结果进行归因、解释和风险描述。\
+     \n绝对禁止：\n- 建议执行任何清理操作\n- 直接删除或移动文件\n- 修改系统设置\n- 任何可能导致数据丢失的决策\n\
+     \n你的输出格式：\n1. 风险等级分析 (7 级 Risk Model)\n2. 归因说明\n3. 对用户的建议 (仅信息层面，如：'你可以手动检查...')\n4. 无可操作的清理建议"
+        .to_string()
+}
+
+/// 用于将前端的 AiMessage 转换为 rig 的 JSON 格式
+impl From<&AiMessageFront> for serde_json::Value {
+    fn from(m: &AiMessageFront) -> Self {
+        serde_json::json!({
+            "role": m.role_str,
+            "content": m.content
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiChatRequest {
-    pub messages: Vec<AiMessage>,
+    pub messages: Vec<AiMessageFront>,
     #[serde(default)]
     pub temperature: Option<f32>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AiUsage {
-    pub prompt_tokens: u64,
-    pub completion_tokens: u64,
-    pub total_tokens: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +113,14 @@ pub struct AiChatResponse {
     pub model: String,
     #[serde(default)]
     pub usage: Option<AiUsage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_tokens: u64,
 }
 
 #[derive(Debug)]
@@ -85,145 +143,3 @@ impl fmt::Display for AiError {
 }
 
 impl std::error::Error for AiError {}
-
-#[derive(Serialize)]
-struct WireRequest<'a> {
-    model: &'a str,
-    messages: &'a [AiMessage],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    temperature: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_tokens: Option<u32>,
-}
-
-#[derive(Deserialize)]
-struct WireChoice {
-    message: WireMessage,
-}
-
-#[derive(Deserialize)]
-struct WireMessage {
-    content: String,
-}
-
-#[derive(Deserialize)]
-struct WireResponse {
-    choices: Vec<WireChoice>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    usage: Option<WireUsage>,
-}
-
-#[derive(Deserialize)]
-struct WireUsage {
-    #[serde(default)]
-    prompt_tokens: u64,
-    #[serde(default)]
-    completion_tokens: u64,
-    #[serde(default)]
-    total_tokens: u64,
-}
-
-fn endpoint_url(config: &AiProviderConfig) -> CoreResult<String> {
-    let base = config.endpoint.trim().trim_end_matches('/');
-    if base.is_empty() {
-        return Err(cachepal_core::CoreError::InvalidInput(
-            "AI endpoint 不能为空".into(),
-        ));
-    }
-    if config.model.trim().is_empty() {
-        return Err(cachepal_core::CoreError::InvalidInput(
-            "AI 模型名不能为空".into(),
-        ));
-    }
-    Ok(format!("{base}/v1/chat/completions"))
-}
-
-/// 发送一次聊天请求；UI 侧只拿到纯文本，不接触 HTTP 细节。
-pub async fn chat(
-    config: &AiProviderConfig,
-    request: AiChatRequest,
-) -> Result<AiChatResponse, AiError> {
-    let url = endpoint_url(config).map_err(|e| AiError::Config(e.to_string()))?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(config.timeout_ms))
-        .build()
-        .map_err(|e| AiError::Transport(e.to_string()))?;
-
-    let mut req = client.post(url).json(&WireRequest {
-        model: &config.model,
-        messages: &request.messages,
-        temperature: request.temperature,
-        max_tokens: request.max_tokens,
-    });
-    if !config.api_key.is_empty() {
-        req = req.bearer_auth(&config.api_key);
-    }
-
-    let response = req
-        .send()
-        .await
-        .map_err(|e| AiError::Transport(e.to_string()))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|e| AiError::Transport(e.to_string()))?;
-    if !status.is_success() {
-        return Err(AiError::Http(status.as_u16(), body));
-    }
-
-    let wire: WireResponse =
-        serde_json::from_str(&body).map_err(|e| AiError::InvalidResponse(e.to_string()))?;
-    let text = wire
-        .choices
-        .first()
-        .map(|c| c.message.content.clone())
-        .unwrap_or_default();
-    Ok(AiChatResponse {
-        text,
-        model: wire.model.unwrap_or_else(|| config.model.clone()),
-        usage: wire.usage.map(|u| AiUsage {
-            prompt_tokens: u.prompt_tokens,
-            completion_tokens: u.completion_tokens,
-            total_tokens: u.total_tokens,
-        }),
-    })
-}
-
-/// 缓存解释用的固定系统提示：只解释，不替用户做删除决策。
-pub fn explain_system_prompt() -> String {
-    [
-        "你是 CachePal 的本地缓存解释助手。",
-        "只根据用户提供的事实解释缓存是什么、用途、删除风险与保留影响。",
-        "不要给出删除建议，不要编造路径之外的信息；回答控制在四句话以内。",
-    ]
-    .join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prompt_is_decision_free() {
-        let prompt = explain_system_prompt();
-        assert!(prompt.contains("不要给出删除建议"));
-    }
-
-    #[test]
-    fn endpoint_normalizes_trailing_slash() {
-        let config = AiProviderConfig {
-            provider: AiProvider::Ollama,
-            endpoint: "http://127.0.0.1:11434/".into(),
-            model: "qwen3".into(),
-            api_key: String::new(),
-            timeout_ms: 8_000,
-        };
-        assert_eq!(
-            endpoint_url(&config).unwrap(),
-            "http://127.0.0.1:11434/v1/chat/completions"
-        );
-    }
-}

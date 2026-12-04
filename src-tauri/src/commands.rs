@@ -1,6 +1,6 @@
 use crate::system;
 use cachepal_ai::{
-    AiChatRequest, AiChatResponse, AiMessage, AiProviderConfig, chat, explain_system_prompt,
+    AiChatRequest, AiChatResponse, AiProviderConfig, chat, explain_system_prompt,
 };
 use cachepal_services::{ServiceEnvelope, dispatch};
 use serde::Serialize;
@@ -111,12 +111,12 @@ pub async fn ai_explain(
         &config,
         AiChatRequest {
             messages: vec![
-                AiMessage {
-                    role: "system".into(),
+                cachepal_ai::AiMessageFront {
+                    role_str: "system".into(),
                     content: explain_system_prompt(),
                 },
-                AiMessage {
-                    role: "user".into(),
+                cachepal_ai::AiMessageFront {
+                    role_str: "user".into(),
                     content: context,
                 },
             ],
