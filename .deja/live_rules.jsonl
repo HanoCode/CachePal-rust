@@ -1,0 +1,1 @@
+{"id":"ab2afa90a1","kind":"rule","text":"安全边界：Tool 的 `call()` 方法内部禁止调用 `clean()`、`trash()` 等任何修改性操作。","symbols":["call()","clean()","trash()"],"date":"2026-12-04","from":"d283fa44-5734-40f2-9a47-9d0966d713ba"}

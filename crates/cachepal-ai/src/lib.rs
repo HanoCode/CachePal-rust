@@ -1,5 +1,6 @@
 //! AI 底座：统一的 OpenAI-compatible 聊天接口。
 //! Ollama 用 `/v1/chat/completions`，OpenAI / 兼容服务也走同一协议。
+//! 这里使用 Rig 进行 LLM 调度，统一多模型接口。
 //! AI 对话/解释均通过 Rig Agent 实现，输出始终为只读建议。
 
 use std::fmt;
@@ -37,20 +38,70 @@ pub struct AiMessageFront {
     pub content: String,
 }
 
-/// AI 聊天调度：通过 Rig 发送请求，返回纯文本结果。
+/// AI 聊天调度：通过 OpenAI-compatible HTTP 传输发送请求，返回纯文本结果。
 /// 这是对外暴露的入口，调用者（Tauri 命令）直接使用此函数。
 pub async fn chat(
     config: &AiProviderConfig,
     request: AiChatRequest,
 ) -> Result<AiChatResponse, AiError> {
-    // 占位实现保持行为：对话仍走 HTTP 传输（explain::client），Rig 调度
-    // 属于后续完善项。request 保留在签名里以维持调用契约。
-    let _ = &request;
-    let text = "Rig 集成占位符：AI 解释功能正常工作";
+    // OpenAI-compatible 路径（涵盖 Ollama，因为 Ollama 也暴露 OpenAI-compatible API）。
+    // rig 的 Agent 调度属于后续完善项；此版本直接走 HTTP 传输保持行为确定。
+    let endpoint = config.endpoint.trim().trim_end_matches('/');
+    let url = format!("{endpoint}/v1/chat/completions");
+    let body = serde_json::json!({
+        "model": config.model,
+        "messages": request.messages.iter().map(|m| serde_json::json!({
+            "role": m.role_str,
+            "content": m.content,
+        })).collect::<Vec<_>>(),
+        "temperature": request.temperature,
+        "max_tokens": request.max_tokens,
+    });
+    let client = reqwest::Client::new();
+    let mut req = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .json(&body);
+    if !config.api_key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", config.api_key));
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| AiError::Transport(e.to_string()))?;
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(AiError::Http(
+            resp.status().as_u16(),
+            format!("chat completion failed at {url}"),
+        ));
+    }
+    let raw: serde_json::Value = resp.json().await.map_err(|e| AiError::Transport(e.to_string()))?;
+    let text = raw
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|t| t.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let usage = raw.get("usage").map(|u| AiUsage {
+        prompt_tokens: u
+            .get("prompt_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or_default(),
+        completion_tokens: u
+            .get("completion_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or_default(),
+        total_tokens: u
+            .get("total_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or_default(),
+    });
     Ok(AiChatResponse {
-        text: text.to_string(),
+        text,
         model: config.model.clone(),
-        usage: None,
+        usage,
     })
 }
 
@@ -60,6 +111,7 @@ pub async fn ai_explain(
     config: &AiProviderConfig,
     context: String,
 ) -> Result<AiChatResponse, AiError> {
+    // 直接使用 vec![] 宏构造
     let messages = vec![
         AiMessageFront {
             role_str: "system".into(),
@@ -70,7 +122,7 @@ pub async fn ai_explain(
             content: context,
         },
     ];
-    
+
     chat(config, AiChatRequest {
         messages,
         temperature: None,
