@@ -60,6 +60,110 @@ pub struct Report {
     pub note: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentReport {
+    pub scanned_at: String,
+    pub roots: Vec<String>,
+    pub environments: Vec<Environment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Environment {
+    pub path: String,
+    pub kind: String,
+    pub size_bytes: i64,
+    pub file_count: i64,
+    pub last_activity_days_ago: i64,
+    pub project_root: Option<String>,
+    pub orphaned: bool,
+    pub reason: String,
+}
+
+/// 发现项目中的 .venv/node_modules；只有找不到项目锚点时才标记 orphaned。
+pub fn discover_environments(roots: &[String], max_depth: usize) -> EnvironmentReport {
+    let mut out = EnvironmentReport {
+        scanned_at: chrono::Utc::now().to_rfc3339(),
+        roots: roots.to_vec(),
+        environments: Vec::new(),
+    };
+    for root in roots {
+        let walker = walkdir::WalkDir::new(root)
+            .follow_links(false)
+            .max_depth(max_depth.max(1));
+        for entry in walker.into_iter().flatten() {
+            if !entry.file_type().is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if name != ".venv" && name != "node_modules" {
+                continue;
+            }
+            let path = entry.path();
+            let (size, count) = measure_dir(path);
+            let activity = newest_days(path);
+            let project = find_project_root(path);
+            let orphaned = project.is_none();
+            out.environments.push(Environment {
+                path: path.to_string_lossy().into_owned(),
+                kind: name.into_owned(),
+                size_bytes: size,
+                file_count: count,
+                last_activity_days_ago: activity,
+                project_root: project,
+                orphaned,
+                reason: if orphaned {
+                    "未找到项目锚点（package.json/pyproject.toml/Cargo.toml/.git）".into()
+                } else {
+                    "存在项目锚点".into()
+                },
+            });
+        }
+    }
+    out.environments
+        .sort_by_key(|e| std::cmp::Reverse(e.size_bytes));
+    out
+}
+
+fn find_project_root(path: &Path) -> Option<String> {
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        if [
+            ".git",
+            "package.json",
+            "pyproject.toml",
+            "Cargo.toml",
+            "go.mod",
+        ]
+        .iter()
+        .any(|n| dir.join(n).exists())
+        {
+            return Some(dir.to_string_lossy().into_owned());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+fn newest_days(root: &Path) -> i64 {
+    let newest = walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .max();
+    newest
+        .map(|t| {
+            std::time::SystemTime::now()
+                .duration_since(t)
+                .unwrap_or_default()
+                .as_secs() as i64
+                / 86_400
+        })
+        .unwrap_or(-1)
+}
+
 /// 把 git 状态翻译成清理建议。
 pub fn verdict(g: &State) -> (&'static str, String) {
     if !g.error.is_empty() {
@@ -190,8 +294,7 @@ pub fn discover(reg: &Registry, roots: &[String], min_mb: i64) -> Report {
         .filter(|p| p.total_bytes >= min_bytes)
         .collect();
     for p in &mut projects {
-        p.caches
-            .sort_by_key(|c| std::cmp::Reverse(c.size_bytes));
+        p.caches.sort_by_key(|c| std::cmp::Reverse(c.size_bytes));
         p.git = inspector.inspect(&p.root);
         let (v, reason) = verdict(&p.git);
         p.verdict = v.to_string();
@@ -206,7 +309,8 @@ pub fn discover(reg: &Registry, roots: &[String], min_mb: i64) -> Report {
     report.projects = projects;
     if report.projects.is_empty() {
         report.note =
-            "no project caches above the threshold were found; pass --roots or lower --min-mb".into();
+            "no project caches above the threshold were found; pass --roots or lower --min-mb"
+                .into();
     }
     report
 }
@@ -324,5 +428,16 @@ mod tests {
             "/home/u/proj"
         );
         assert_eq!(project_root("/home/u/proj", ""), "/home/u/proj");
+    }
+
+    #[test]
+    fn environment_discovery_marks_unanchored_dirs_orphaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let orphan = dir.path().join("orphan/.venv");
+        std::fs::create_dir_all(&orphan).unwrap();
+        std::fs::write(orphan.join("pyvenv.cfg"), "home = python").unwrap();
+        let report = discover_environments(&[dir.path().to_string_lossy().into_owned()], 5);
+        assert_eq!(report.environments.len(), 1);
+        assert!(report.environments[0].orphaned);
     }
 }

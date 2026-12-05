@@ -158,6 +158,73 @@ pub fn run(name: &str, args: &[&str], timeout: Duration) -> Result<String, Strin
     })
 }
 
+/// 执行工具并返回合并输出；等待期间轮询取消令牌，取消时立即杀掉子进程。
+///
+/// 与 `run` 共用解析和超时规则，只多一条取消路径：业务扫描取消后不必等
+/// `reg query` / `Dism.exe` 自己结束。取消错误统一为 "cancelled"。
+pub fn run_cancellable(
+    name: &str,
+    args: &[&str],
+    timeout: Duration,
+    cancel: &crate::scan::CancelToken,
+) -> Result<String, String> {
+    if cancel.is_cancelled() {
+        return Err("cancelled".into());
+    }
+    let path = lookup(name)?;
+    let timeout = if timeout.is_zero() {
+        DEFAULT_TIMEOUT
+    } else {
+        timeout
+    };
+    let mut cmd = std::process::Command::new(path);
+    cmd.args(args);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("cancelled".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("命令超时: {name}"));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let mut text = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let mut buf = Vec::new();
+        use std::io::Read as _;
+        let _ = out.read_to_end(&mut buf);
+        text.push_str(&String::from_utf8_lossy(&buf));
+    }
+    if let Some(mut err) = child.stderr.take() {
+        let mut buf = Vec::new();
+        use std::io::Read as _;
+        let _ = err.read_to_end(&mut buf);
+        text.push_str(&String::from_utf8_lossy(&buf));
+    }
+    if status.success() {
+        return Ok(text);
+    }
+    Err(if text.trim().is_empty() {
+        format!("命令失败: {name}")
+    } else {
+        text.trim().to_string()
+    })
+}
+
 /// 执行工具并返回 stdout（成功时）。
 pub fn run_stdout(name: &str, args: &[&str], _timeout: Duration) -> Result<String, String> {
     let path = lookup(name)?;
@@ -183,7 +250,11 @@ mod tests {
         } else {
             assert!(!dirs.is_empty());
             assert!(dirs.iter().all(|d| d.is_absolute()));
-            assert!(!dirs.iter().any(|d| d.to_string_lossy().starts_with("/home")));
+            assert!(
+                !dirs
+                    .iter()
+                    .any(|d| d.to_string_lossy().starts_with("/home"))
+            );
             // 顺序固定：/usr/bin 在最前。
             assert_eq!(dirs[0], PathBuf::from("/usr/bin"));
         }
@@ -212,6 +283,13 @@ mod tests {
         }
         let out = run("echo", &["hello"], Duration::from_secs(5)).unwrap();
         assert!(out.contains("hello"));
-        assert!(run("definitely-not-a-real-tool-xyz", &[], Duration::from_secs(1)).is_err());
+        assert!(
+            run(
+                "definitely-not-a-real-tool-xyz",
+                &[],
+                Duration::from_secs(1)
+            )
+            .is_err()
+        );
     }
 }

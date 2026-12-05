@@ -38,6 +38,62 @@ export interface AIAgentsListDTO {
     "totalBytes": number;
 }
 
+export interface PermissionMatrixDTO {
+    "operation": string;
+    "mode": string;
+    "reversible": boolean;
+    "defaultEnabled": boolean;
+    "note": string;
+}
+
+export interface AuditRecordDTO {
+    "id": string;
+    "at": string;
+    "operation": string;
+    "subject": string;
+    "impact": string;
+    "reversible": boolean;
+    "outcome": string;
+    "error"?: string | null;
+}
+
+export interface AuditListDTO {
+    "records": AuditRecordDTO[] | null;
+}
+
+export interface EnvironmentDTO {
+    "path": string;
+    "kind": string;
+    "sizeBytes": number;
+    "fileCount": number;
+    "lastActivityDaysAgo": number;
+    "projectRoot"?: string | null;
+    "orphaned": boolean;
+    "reason": string;
+}
+
+export interface EnvironmentReportDTO {
+    "scannedAt": string;
+    "roots": string[] | null;
+    "environments": EnvironmentDTO[] | null;
+}
+
+export interface BehaviorMonitorEventDTO {
+    "at": string;
+    "kind": string;
+    "pid": number;
+    "process": string;
+    "explanation": string;
+    "action": string;
+}
+
+export interface BehaviorMonitorSnapshotDTO {
+    "enabled": boolean;
+    "intervalSeconds": number;
+    "explainOnly": boolean;
+    "events": BehaviorMonitorEventDTO[] | null;
+}
+
 /**
  * AIAssetModelDTO 是一个本地模型。
  */
@@ -155,6 +211,7 @@ export interface AgentItemDTO {
     "paths": string[] | null;
     "sizeBytes": number;
     "fileCount": number;
+    "lastFileActivityDaysAgo": number;
 }
 
 /**
@@ -171,6 +228,22 @@ export interface AgentScanDTO {
     "items": AgentItemDTO[] | null;
     "totalBytes": number;
     "scannedAt": string;
+    "lastFileActivityDaysAgo": number;
+}
+
+export interface McpServerDeclarationDTO {
+    "name": string;
+    "command"?: string | null;
+    "args": string[] | null;
+    "envKeys": string[] | null;
+}
+
+export interface McpDeclarationsDTO {
+    "source": string;
+    "configPath": string;
+    "available": boolean;
+    "servers": McpServerDeclarationDTO[] | null;
+    "error"?: string | null;
 }
 
 /**
@@ -247,7 +320,7 @@ export interface AiExplainDoneDTO {
 }
 
 /**
- * AiHeader 是一条自定义请求头（mangodisk AiCustomHeader 同构）。
+ * AiHeader 是一条自定义请求头（CachePal AiCustomHeader 同构）。
  */
 export interface AiHeader {
     "name": string;
@@ -2348,7 +2421,7 @@ export interface Settings {
 
     /**
      * DuplicateFiles* 驱动重复文件清理（系统维护模块）。默认开；
-     * MinKB 单位为 KB（mangodisk 预设 200KB/1MB/10MB/100MB/500MB）。
+     * MinKB 单位为 KB（CachePal 预设 200KB/1MB/10MB/100MB/500MB）。
      */
     "duplicateFilesEnabled": boolean;
     "duplicateFileMinKB": number;
@@ -2414,13 +2487,13 @@ export interface Settings {
     "aiApiKey": string;
 
     /**
-     * default | disabled（disabled 对齐 mangodisk：发送 thinking/enable_thinking 关闭标志）
+     * default | disabled（disabled 对齐 CachePal：发送 thinking/enable_thinking 关闭标志）
      */
     "aiReasoning": string;
 
     /**
      * AITemperature / AIMaxTokens 为 nil 表示「服务商默认」：请求体不携带该字段
-     * （mangodisk transport.rs 同语义：只有显式覆盖才写入 body）。
+     * （CachePal transport.rs 同语义：只有显式覆盖才写入 body）。
      */
     "aiTemperature": number | null;
     "aiMaxTokens": number | null;
@@ -2892,6 +2965,9 @@ export interface StartupItemDTO {
  */
 export interface StartupListDTO {
     "denied": boolean;
+    "supported"?: boolean;
+    "platform"?: string;
+    "message"?: string;
     "items": StartupItemDTO[] | null;
 }
 

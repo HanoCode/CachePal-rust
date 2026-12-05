@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown, FolderPlus, HardDrive, ScanSearch, X, type LucideIcon } from "lucide-react";
 import { Hint } from "@/components/Hint";
 
-/** 扫描模式：范围不同，但都走完整遍历管线（对齐 mangodisk 的扫描范围语义）。 */
+/** 扫描模式：范围不同，但都走完整遍历管线（对齐 CachePal 的扫描范围语义）。 */
 export type FileScanMode = "standard" | "volumes" | "custom";
 
 /**

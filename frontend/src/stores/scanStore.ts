@@ -5,6 +5,7 @@ import type { AgentStats, DiskInfo, ScanState, ScanSummary } from "@/services/ty
 import { cancelScanSummary, fetchAgents, fetchDisk, fetchLastScan, fetchScanSummary } from "@/services/api";
 import { openPrivacySettings } from "@/services/api";
 import { showToast } from "@/stores/toastStore";
+import { perfMonitor } from "@/utils/perfMonitor";
 
 /**
  * Mirrors the backend task state machine (§6). The backend TaskService is the
@@ -57,6 +58,45 @@ interface ScanStore {
 }
 
 let subscribed = false;
+/** 进度事件节流：后端每完成一条规则就发一次事件，全量 set 会让订阅大列表的
+ *  组件高频重渲染，扫描期间页面卡死。这里合并到约 10fps，末帧不丢。 */
+let progressTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingProgress: ProgressPayload | null = null;
+
+type ProgressPayload = { current: string; done: number; total: number; filesChecked: number; bytesScanned: number };
+
+function flushProgress() {
+  progressTimer = null;
+  const next = pendingProgress;
+  pendingProgress = null;
+  if (!next) return;
+  // 逐字段比较：内容没变就不触发订阅者重渲染。
+  const prev = useScanStore.getState().progress;
+  if (
+    prev &&
+    prev.current === next.current &&
+    prev.done === next.done &&
+    prev.total === next.total &&
+    prev.filesChecked === next.filesChecked &&
+    prev.bytesScanned === next.bytesScanned
+  ) {
+    return;
+  }
+  useScanStore.setState({ progress: next });
+}
+
+function scheduleProgress(next: ProgressPayload) {
+  pendingProgress = next;
+  if (progressTimer !== null) return;
+  progressTimer = setTimeout(flushProgress, 100);
+}
+
+/** 扫描结束时丢弃尚未下发的进度帧，避免结束之后又飘一帧旧进度。 */
+function dropPendingProgress() {
+  if (progressTimer !== null) clearTimeout(progressTimer);
+  progressTimer = null;
+  pendingProgress = null;
+}
 
 export const useScanStore = create<ScanStore>((set, get) => ({
   state: "idle",
@@ -124,7 +164,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
         const raw = e?.data ?? e;
         const d = Array.isArray(raw) ? raw[0] : raw;
         if (!d || typeof d.current !== "string") return;
-        set({ progress: { current: d.current, done: d.done ?? 0, total: d.total ?? 0, filesChecked: d.filesChecked ?? 0, bytesScanned: d.bytesScanned ?? 0 } });
+        scheduleProgress({ current: d.current, done: d.done ?? 0, total: d.total ?? 0, filesChecked: d.filesChecked ?? 0, bytesScanned: d.bytesScanned ?? 0 });
       });
       // Backend emits task:error on failed scans (including background/protocol
       // scans with no awaiting promise). Surface the message instead of swallowing it.
@@ -136,6 +176,8 @@ export const useScanStore = create<ScanStore>((set, get) => ({
       });
     }
 
+    dropPendingProgress();
+    const scanStartedAt = performance.now();
     set({ state: "scanning", error: null, background: false, cancelling: false, startedAt: Date.now(), progress: { current: t("准备中…"), done: 0, total: 0, filesChecked: 0, bytesScanned: 0 } });
     try {
       // The summary and the agents breakdown come from the SAME scan; fetch
@@ -147,6 +189,8 @@ export const useScanStore = create<ScanStore>((set, get) => ({
       ]);
       // 用户中断：后端未落盘/未写历史，这里保留上次 summary 并回到空闲态。
       if (summary?.cancelled) {
+        perfMonitor.record("scan.cancelled", performance.now() - scanStartedAt);
+        dropPendingProgress();
         set({ state: "idle", progress: null, background: false, cancelling: false, startedAt: null, error: null });
         showToast(t("扫描已取消"), "info");
         return;
@@ -155,15 +199,21 @@ export const useScanStore = create<ScanStore>((set, get) => ({
         // A failed scan now rejects above, so reaching here means a real,
         // successful scan that simply found no cache — show the honest empty state.
         const denied = summary?.coverage?.permissionDenied ?? 0;
+        perfMonitor.record("scan.empty", performance.now() - scanStartedAt);
+        dropPendingProgress();
         set({ summary, agents, error: null, background: false, state: "done", progress: null, cancelling: false, permissionPrompt: denied > 0, permissionPaths: denied });
         return;
       }
       const denied = summary?.coverage?.permissionDenied ?? 0;
+      perfMonitor.record("scan.completed", performance.now() - scanStartedAt);
+      dropPendingProgress();
       set({ summary, agents, error: null, background: false, state: "done", progress: null, cancelling: false, permissionPrompt: denied > 0, permissionPaths: denied });
     } catch (e) {
       // Go Scan now returns an error on failure, so a rejected promise means the
       // scan did not complete. Clear summary so Dashboard renders the error state
       // (its error box lives in the `!summary` branch) instead of stale/empty results.
+      perfMonitor.record("scan.failed", performance.now() - scanStartedAt);
+      dropPendingProgress();
       set({
         error: e instanceof Error ? e.message : t("扫描失败"),
         state: "idle",

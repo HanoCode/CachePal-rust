@@ -171,7 +171,11 @@ struct PhotoEntry {
 
 /// 以 dHash（Hamming ≤ max_dist）分组相似照片；不支持格式退化为字节哈希。
 pub fn similar_photos(roots: &[String], max_dist: i32, limit: usize) -> Vec<PhotoGroup> {
-    let max_dist = if (0..=8).contains(&max_dist) { max_dist } else { 4 };
+    let max_dist = if (0..=8).contains(&max_dist) {
+        max_dist
+    } else {
+        4
+    };
     let limit = if limit == 0 { 5000 } else { limit };
     let mut entries: Vec<PhotoEntry> = Vec::new();
     for root in roots {
@@ -200,11 +204,7 @@ pub fn similar_photos(roots: &[String], max_dist: i32, limit: usize) -> Vec<Phot
             }
             let p = entry.path();
             let hash = d_hash(p);
-            let raw = if hash.is_none() {
-                file_sha256(p)
-            } else {
-                None
-            };
+            let raw = if hash.is_none() { file_sha256(p) } else { None };
             entries.push(PhotoEntry {
                 path: p.to_string_lossy().into_owned(),
                 hash,
@@ -226,10 +226,7 @@ pub fn similar_photos(roots: &[String], max_dist: i32, limit: usize) -> Vec<Phot
             }
             let same = match (entries[i].hash, entries[j].hash) {
                 (Some(a), Some(b)) => bits_on(a ^ b) <= max_dist as u32,
-                _ => {
-                    entries[i].raw.is_some()
-                        && entries[i].raw == entries[j].raw
-                }
+                _ => entries[i].raw.is_some() && entries[i].raw == entries[j].raw,
             };
             if same {
                 files.push(entries[j].path.clone());
@@ -277,16 +274,46 @@ struct ResidueRoot {
 }
 
 const RESIDUE_ROOTS: &[ResidueRoot] = &[
-    ResidueRoot { rel: "Library/Caches", risk: ResidueRisk::Confirm },
-    ResidueRoot { rel: "Library/Logs", risk: ResidueRisk::Confirm },
-    ResidueRoot { rel: "Library/Saved Application State", risk: ResidueRisk::Confirm },
-    ResidueRoot { rel: "Library/HTTPStorages", risk: ResidueRisk::Confirm },
-    ResidueRoot { rel: "Library/WebKit", risk: ResidueRisk::Confirm },
-    ResidueRoot { rel: "Library/Application Support", risk: ResidueRisk::Review },
-    ResidueRoot { rel: "Library/Containers", risk: ResidueRisk::Review },
-    ResidueRoot { rel: "Library/Group Containers", risk: ResidueRisk::Audit },
-    ResidueRoot { rel: "Library/LaunchAgents", risk: ResidueRisk::Audit },
-    ResidueRoot { rel: "Library/LaunchDaemons", risk: ResidueRisk::Audit },
+    ResidueRoot {
+        rel: "Library/Caches",
+        risk: ResidueRisk::Confirm,
+    },
+    ResidueRoot {
+        rel: "Library/Logs",
+        risk: ResidueRisk::Confirm,
+    },
+    ResidueRoot {
+        rel: "Library/Saved Application State",
+        risk: ResidueRisk::Confirm,
+    },
+    ResidueRoot {
+        rel: "Library/HTTPStorages",
+        risk: ResidueRisk::Confirm,
+    },
+    ResidueRoot {
+        rel: "Library/WebKit",
+        risk: ResidueRisk::Confirm,
+    },
+    ResidueRoot {
+        rel: "Library/Application Support",
+        risk: ResidueRisk::Review,
+    },
+    ResidueRoot {
+        rel: "Library/Containers",
+        risk: ResidueRisk::Review,
+    },
+    ResidueRoot {
+        rel: "Library/Group Containers",
+        risk: ResidueRisk::Audit,
+    },
+    ResidueRoot {
+        rel: "Library/LaunchAgents",
+        risk: ResidueRisk::Audit,
+    },
+    ResidueRoot {
+        rel: "Library/LaunchDaemons",
+        risk: ResidueRisk::Audit,
+    },
 ];
 
 /// 列出没有匹配已安装应用的残留目录；只读，audit 项不可选中。
@@ -384,9 +411,7 @@ fn installed_helper_ids(home: &Path) -> std::collections::HashSet<String> {
         };
         for a in apps.flatten() {
             let name = a.file_name().to_string_lossy().to_ascii_lowercase();
-            if !a.file_type().map(|t| t.is_dir()).unwrap_or(false)
-                || !name.ends_with(".app")
-            {
+            if !a.file_type().map(|t| t.is_dir()).unwrap_or(false) || !name.ends_with(".app") {
                 continue;
             }
             let plist = dir.join(a.file_name()).join("Contents/Info.plist");
@@ -406,8 +431,7 @@ fn installed_helper_ids(home: &Path) -> std::collections::HashSet<String> {
 /// 在选中残留被清理前调用：若残留对应的应用已被重新安装则返回 true，必须放弃。
 pub fn reinstall_guard(paths: &[String], residues: &[Residue]) -> bool {
     let installed = installed_apps();
-    let by_path: HashMap<&str, &Residue> =
-        residues.iter().map(|r| (r.path.as_str(), r)).collect();
+    let by_path: HashMap<&str, &Residue> = residues.iter().map(|r| (r.path.as_str(), r)).collect();
     for p in paths {
         let Some(r) = by_path.get(p.as_str()) else {
             continue;
@@ -420,8 +444,7 @@ pub fn reinstall_guard(paths: &[String], residues: &[Residue]) -> bool {
         let base = base.trim_end_matches('-').to_string();
         if installed.contains(&lower)
             || installed.contains(&base)
-            || (!r.bundle_id.is_empty()
-                && installed.contains(&r.bundle_id.to_ascii_lowercase()))
+            || (!r.bundle_id.is_empty() && installed.contains(&r.bundle_id.to_ascii_lowercase()))
         {
             return true;
         }
@@ -496,9 +519,18 @@ mod tests {
         let cases = [
             ("Library/Caches/com.cachepal.test-a", ResidueRisk::Confirm),
             ("Library/Logs/com.cachepal.test-b", ResidueRisk::Confirm),
-            ("Library/Application Support/com.cachepal.test-c", ResidueRisk::Review),
-            ("Library/Group Containers/com.cachepal.test-d", ResidueRisk::Audit),
-            ("Library/LaunchAgents/com.cachepal.test-e", ResidueRisk::Audit),
+            (
+                "Library/Application Support/com.cachepal.test-c",
+                ResidueRisk::Review,
+            ),
+            (
+                "Library/Group Containers/com.cachepal.test-d",
+                ResidueRisk::Audit,
+            ),
+            (
+                "Library/LaunchAgents/com.cachepal.test-e",
+                ResidueRisk::Audit,
+            ),
         ];
         for (rel, _) in &cases {
             std::fs::create_dir_all(home.join(rel)).unwrap();
@@ -528,10 +560,7 @@ mod tests {
             b"<key>CFBundleIdentifier</key><string>com.example.app</string>",
         )
         .unwrap();
-        assert_eq!(
-            extract_bundle_id(&root).as_deref(),
-            Some("com.example.app")
-        );
+        assert_eq!(extract_bundle_id(&root).as_deref(), Some("com.example.app"));
         std::fs::remove_dir_all(root).unwrap();
     }
 

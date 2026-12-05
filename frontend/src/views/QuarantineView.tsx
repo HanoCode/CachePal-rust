@@ -3,6 +3,7 @@ import { ArchiveRestore, ChevronDown, ChevronRight, Loader2, RefreshCw, ShieldCh
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
 import { SizeText } from "@/components/SizeText";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { ToolEmptyState } from "@/components/FileScanIntro";
 import { ToolPageShell, toolRowBase, toolTabClass } from "@/components/ToolPageShell";
 import { ScanState } from "@/components/ScanState";
@@ -323,6 +324,31 @@ export function QuarantineView() {
           <QuarantineScanState tt={tt} />
         ) : tab === "sessions" ? (
           <>
+            {!loading && sessions.length > 0 && (
+              <AIAnalysisCard
+                mode="items"
+                domain="quarantine"
+                items={sessions.slice(0, 60).map((s) => ({
+                  id: s.id,
+                  name: s.title || s.id,
+                  category: s.agent || "session",
+                  sizeBytes: s.totalBytes,
+                  itemCount: s.messageCount ?? 1,
+                  risk: "confirm",
+                  selectable: false,
+                }))}
+                compact
+                onAdvice={(advice) => {
+                  if (advice.action === "run_scan") {
+                    void load();
+                  } else if (advice.action === "show_details" || advice.action === "navigate_to") {
+                    // 定位会话：展开其所属分组让内容可见。
+                    const group = allGroups.find((g) => (g.sessionIds ?? []).includes(advice.target));
+                    if (group) setExpanded((prev) => new Set(prev).add(group.groupId));
+                  }
+                }}
+              />
+            )}
             {visibleGroups.length === 0 && ungroupedSessions.length === 0 ? (
             <ToolEmptyState
               title={tt("未发现 AI 会话")}

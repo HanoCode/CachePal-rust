@@ -4,12 +4,13 @@
 //! `~/.cachepal/settings.json`。设置含 AI API Key 等敏感值：临时文件与最终
 //! 文件均为 0600，目录 0700，写入后 rename，避免半截文件或可读权限残留。
 
+use cachepal_ai::{AiProvider, AiProviderConfig};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// 当前设置结构版本；低于此版本的文件在加载时迁移。
-pub const SETTINGS_VERSION: i64 = 3;
+pub const SETTINGS_VERSION: i64 = 4;
 
 /// 内置默认值（与 Go 版 DefaultSettings 逐字段一致）。
 pub fn default_settings() -> Value {
@@ -87,6 +88,10 @@ const DEFAULTS: &str = r#"{
   "appResidueEnabled": true,
   "sysmaintMetrics": true,
   "sysmaintProcess": true,
+  "behaviorMonitorEnabled": false,
+  "behaviorMonitorIntervalSeconds": 30,
+  "behaviorMonitorMaxCpuPercent": 90.0,
+  "behaviorMonitorMaxMemoryBytes": 0,
   "sysmaintStartup": true,
   "sysmaintUninstall": true,
   "sysmaintRegistry": true,
@@ -96,6 +101,8 @@ const DEFAULTS: &str = r#"{
   "installerEnabled": true,
   "appCatalogURL": "",
   "aiExplain": false,
+  "aiEnabled": false,
+  "aiAllowToolCalling": false,
   "aiProvider": "ollama",
   "aiEndpoint": "http://127.0.0.1:11434",
   "aiModel": "",
@@ -134,18 +141,12 @@ const DEFAULTS: &str = r#"{
   "policyMaxItems": 0,
   "policyMaxBytesMB": 0,
   "policyMaxSensitive": 0,
-  "settingsVersion": 3
+  "settingsVersion": 4
 }"#;
 
 /// 旧版全选扫描分类；加载旧配置时迁移为新的默认集合。
-const LEGACY_SCAN_CATEGORIES: &[&str] = &[
-    "agent",
-    "devtool",
-    "devenv",
-    "browser",
-    "system",
-    "other",
-];
+const LEGACY_SCAN_CATEGORIES: &[&str] =
+    &["agent", "devtool", "devenv", "browser", "system", "other"];
 
 /// 设置服务：加载、保存、导入导出。
 pub struct SettingsService {
@@ -222,6 +223,109 @@ impl SettingsService {
             *cache = Some(value);
         }
         Ok(())
+    }
+
+    /// Load only the AI connection settings used by the Rig integration.
+    pub fn load_ai_config(&self) -> AiProviderConfig {
+        let settings = self.load();
+        let provider = match settings.get("aiProvider").and_then(Value::as_str) {
+            Some("openai-compatible") | Some("openai") => AiProvider::OpenAiCompatible,
+            _ => AiProvider::Ollama,
+        };
+        AiProviderConfig {
+            provider,
+            endpoint: settings
+                .get("aiEndpoint")
+                .and_then(Value::as_str)
+                .unwrap_or("http://127.0.0.1:11434")
+                .to_string(),
+            model: settings
+                .get("aiModel")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            api_key: settings
+                .get("aiApiKey")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            timeout_ms: settings
+                .get("aiTimeoutMs")
+                .and_then(Value::as_u64)
+                .unwrap_or(8_000),
+        }
+    }
+
+    /// Load the AI transport settings used by the core explanation client.
+    ///
+    /// The Rig config and the core client share the same provider, endpoint, model
+    /// and key, but the core client additionally honours reasoning, temperature,
+    /// max tokens and custom headers, which the settings page already exposes.
+    pub fn load_explain_client(&self) -> cachepal_core::explain::AiClient {
+        let settings = self.load();
+        let provider = match settings.get("aiProvider").and_then(Value::as_str) {
+            Some("openai-compatible") | Some("openai") => "openai-compatible",
+            _ => "ollama",
+        };
+        let mut headers = Vec::new();
+        if let Some(list) = settings.get("aiCustomHeaders").and_then(Value::as_array) {
+            for item in list {
+                let Some(name) = item.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(value) = item.get("value").and_then(Value::as_str) else {
+                    continue;
+                };
+                let name = name.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                headers.push((name.to_string(), value.to_string()));
+            }
+        }
+        cachepal_core::explain::AiClient {
+            provider: provider.to_string(),
+            endpoint: settings
+                .get("aiEndpoint")
+                .and_then(Value::as_str)
+                .unwrap_or("http://127.0.0.1:11434")
+                .to_string(),
+            model: settings
+                .get("aiModel")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            api_key: settings
+                .get("aiApiKey")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            reasoning: settings
+                .get("aiReasoning")
+                .and_then(Value::as_str)
+                .unwrap_or("default")
+                .to_string(),
+            temperature: settings.get("aiTemperature").and_then(Value::as_f64),
+            max_tokens: settings.get("aiMaxTokens").and_then(Value::as_i64),
+            timeout: settings
+                .get("aiTimeoutMs")
+                .and_then(Value::as_u64)
+                .map(std::time::Duration::from_millis),
+            headers,
+        }
+    }
+
+    /// Update AI settings while preserving unrelated settings and the atomic
+    /// write/permission guarantees of `save`.
+    pub fn save_ai_config(&self, config: &AiProviderConfig) -> Result<(), String> {
+        let mut settings = self.load();
+        let obj = settings.as_object_mut().ok_or("设置格式无效")?;
+        obj.insert("aiProvider".into(), json!(config.provider));
+        obj.insert("aiEndpoint".into(), json!(config.endpoint));
+        obj.insert("aiModel".into(), json!(config.model));
+        obj.insert("aiApiKey".into(), json!(config.api_key));
+        obj.insert("aiTimeoutMs".into(), json!(config.timeout_ms));
+        self.save(settings)
     }
 
     /// 导出可迁移的清理相关设置（不含凭据）。
@@ -338,7 +442,10 @@ const CLEANUP_EXPORT_KEYS: &[&str] = &[
 
 /// 版本迁移：旧的全选扫描分类收敛为新默认集合；未知字段原样保留。
 fn migrate(mut value: Value) -> Value {
-    let version = value.get("settingsVersion").and_then(Value::as_i64).unwrap_or(0);
+    let version = value
+        .get("settingsVersion")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     if version >= SETTINGS_VERSION {
         return value;
     }
@@ -346,13 +453,10 @@ fn migrate(mut value: Value) -> Value {
         if let Some(cats) = obj.get("scanCategories").and_then(Value::as_array) {
             let is_legacy = cats.len() == LEGACY_SCAN_CATEGORIES.len()
                 && LEGACY_SCAN_CATEGORIES
-                .iter()
-                .all(|c| cats.contains(&Value::String((*c).into())));
+                    .iter()
+                    .all(|c| cats.contains(&Value::String((*c).into())));
             if is_legacy {
-                obj.insert(
-                    "scanCategories".into(),
-                    json!(["agent", "devtool"]),
-                );
+                obj.insert("scanCategories".into(), json!(["agent", "devtool"]));
             }
         }
         obj.insert("settingsVersion".into(), json!(SETTINGS_VERSION));
@@ -455,6 +559,30 @@ mod tests {
         svc.save(v.clone()).unwrap();
         let back = svc.load();
         assert_eq!(back["keepRecentDays"], 7);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn ai_config_round_trips_without_losing_other_settings() {
+        let dir = std::env::temp_dir().join(format!(
+            "cachepal-settings-ai-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        let svc = SettingsService {
+            path: dir.join("settings.json"),
+            cached: Mutex::new(None),
+        };
+        let config = AiProviderConfig {
+            provider: AiProvider::OpenAiCompatible,
+            endpoint: "https://example.test/v1".into(),
+            model: "test-model".into(),
+            api_key: "secret".into(),
+            timeout_ms: 12_000,
+        };
+        svc.save_ai_config(&config).unwrap();
+        assert_eq!(svc.load_ai_config().endpoint, config.endpoint);
+        assert_eq!(svc.load()["theme"], "light");
         std::fs::remove_dir_all(dir).ok();
     }
 }

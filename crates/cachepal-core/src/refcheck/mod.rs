@@ -163,12 +163,12 @@ impl Checker {
                     .unwrap_or_default();
                 if matches!(
                     ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "gif" | "pdf" | "zip" | "gz" | "gguf"
-                        | "safetensors"
+                    "png" | "jpg" | "jpeg" | "gif" | "pdf" | "zip" | "gz" | "gguf" | "safetensors"
                 ) {
                     continue;
                 }
-                let historical = is_historical_name(&path.file_name().unwrap_or_default().to_string_lossy());
+                let historical =
+                    is_historical_name(&path.file_name().unwrap_or_default().to_string_lossy());
                 let Ok(content) = std::fs::read_to_string(path) else {
                     continue;
                 };
@@ -221,12 +221,13 @@ mod tests {
     #[test]
     fn consumer_hit_blocks() {
         let root = temp_dir("consumer");
-        std::fs::write(root.join("app.rs"), "fn main() { let x = \"target-cache\"; }").unwrap();
+        std::fs::write(
+            root.join("app.rs"),
+            "fn main() { let x = \"target-cache\"; }",
+        )
+        .unwrap();
         let c = Checker::new(vec![root.to_string_lossy().into_owned()], 500, 2000);
-        let r = c.check(
-            Kind::Worktree,
-            &["/somewhere/target-cache".to_string()],
-        );
+        let r = c.check(Kind::Worktree, &["/somewhere/target-cache".to_string()]);
         assert_eq!(r.verdict, Verdict::Consumer);
         assert!(!r.evidence.is_empty());
         assert_eq!(r.evidence[0].kind, "consumer");

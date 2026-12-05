@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// 必须原样展示给用户的边界声明。
-pub const BOUNDARY_NOTICE: &str = "仅清理本机能定位的浏览器缓存、历史、Cookies、站点数据与最近记录。";
+pub const BOUNDARY_NOTICE: &str =
+    "仅清理本机能定位的浏览器缓存、历史、Cookies、站点数据与最近记录。";
 pub const ERR_NOT_CONFIRMED: &str = "privacy: 清单未确认或确认与清单不一致";
 pub const ERR_SECOND_CONFIRM: &str = "privacy: Cookies/站点数据需要二次确认";
 pub const ERR_TRASH_UNAVAILABLE: &str = "privacy: 回收站不可用，拒绝清理（不回退到直接删除）";
@@ -76,7 +77,11 @@ pub struct PermissionIssue {
     pub instructions: String,
     #[serde(rename = "canOpenSettings")]
     pub can_open_settings: bool,
-    #[serde(rename = "affectedPaths", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "affectedPaths",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub affected_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
@@ -160,7 +165,10 @@ pub fn platform_catalog(home: &str) -> Vec<CatalogItem> {
             id: "safari-cache",
             app: "Safari",
             category: Category::Cache,
-            path: caches.join("com.apple.Safari").to_string_lossy().into_owned(),
+            path: caches
+                .join("com.apple.Safari")
+                .to_string_lossy()
+                .into_owned(),
             risk: Risk::Safe,
             consequence: "Safari 缓存，下次访问自动重建",
             second: false,
@@ -416,6 +424,16 @@ impl Engine {
 
     /// 扫描可定位的隐私对象；顺序稳定（平台白名单顺序即 UI 顺序）。
     pub fn scan(&self, home: &str) -> Result<ScanResult, String> {
+        self.scan_with(home, &crate::scan::CancelToken::default(), None)
+    }
+
+    /// 可取消版本：每个隐私对象检查取消并报告进度。
+    pub fn scan_with(
+        &self,
+        home: &str,
+        cancel: &crate::scan::CancelToken,
+        progress: Option<&dyn Fn(usize, usize, &str)>,
+    ) -> Result<ScanResult, String> {
         if home.is_empty() {
             return Err("privacy: 无法定位用户目录".into());
         }
@@ -429,7 +447,15 @@ impl Engine {
         };
         let mut permission_paths = Vec::new();
         let mut permission_detail = String::new();
-        for def in platform_catalog(home) {
+        let defs = platform_catalog(home);
+        let total = defs.len();
+        for (index, def) in defs.into_iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err("cancelled".into());
+            }
+            if let Some(report) = progress {
+                report(index, total, &def.path);
+            }
             let mut item = Item {
                 id: def.id.into(),
                 app: def.app.into(),
@@ -442,7 +468,9 @@ impl Engine {
                 ..Item::default()
             };
             if def.category == Category::Clipboard {
-                item.excluded = "剪贴板内容可能包含凭据且无法进入回收站；CachePal 不读取、不缓存、不清空".into();
+                item.excluded =
+                    "剪贴板内容可能包含凭据且无法进入回收站；CachePal 不读取、不缓存、不清空"
+                        .into();
             } else if is_excluded(&def.path) {
                 item.excluded = "命中隐私域排除边界（凭据 / token / AI 会话）".into();
             } else {
@@ -466,6 +494,9 @@ impl Engine {
             }
             out.items.push(item);
         }
+        if let Some(report) = progress {
+            report(total, total, "完成");
+        }
         if !permission_paths.is_empty() {
             out.permission = Some(new_permission_issue(permission_paths, permission_detail));
         }
@@ -477,7 +508,10 @@ impl Engine {
 
     /// 从一次扫描生成结构化清单；被排除项与零字节项不进入清单。
     pub fn prepare(&self, scan_id: &str, only: &[String]) -> Result<Plan, String> {
-        let scans = self.scans.lock().map_err(|_| "privacy: 状态锁失效".to_string())?;
+        let scans = self
+            .scans
+            .lock()
+            .map_err(|_| "privacy: 状态锁失效".to_string())?;
         let scan = scans
             .get(scan_id)
             .ok_or_else(|| format!("privacy: 扫描 {scan_id} 不存在或已过期，请重新扫描"))?;
@@ -525,7 +559,10 @@ impl Engine {
         item_ids: Vec<String>,
         second_confirm: bool,
     ) -> Result<Confirmation, String> {
-        let plans = self.plans.lock().map_err(|_| "privacy: 状态锁失效".to_string())?;
+        let plans = self
+            .plans
+            .lock()
+            .map_err(|_| "privacy: 状态锁失效".to_string())?;
         let p = plans
             .get(plan_id)
             .ok_or_else(|| format!("privacy: 清单 {plan_id} 不存在，请重新生成"))?;
@@ -586,10 +623,8 @@ pub fn new_permission_issue(paths: Vec<String>, detail: String) -> PermissionIss
 
 /// 判断错误是否为系统权限限制。
 pub fn is_permission_error(e: &std::io::Error) -> bool {
-    matches!(
-        e.kind(),
-        std::io::ErrorKind::PermissionDenied
-    ) || e.raw_os_error() == Some(1)
+    matches!(e.kind(), std::io::ErrorKind::PermissionDenied)
+        || e.raw_os_error() == Some(1)
         || e.raw_os_error() == Some(13)
 }
 
@@ -606,7 +641,6 @@ pub fn platform_name() -> &'static str {
 
 /// 清单有效期（与 Go 一致：2 分钟）。
 pub const PLAN_TTL: Duration = Duration::from_secs(120);
-
 
 /// 执行结果的一行。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -694,7 +728,10 @@ impl Engine {
             &bin,
         );
         let mut out = ExecuteResult {
-            task_id: format!("privacy-task-{}", started.timestamp_nanos_opt().unwrap_or_default()),
+            task_id: format!(
+                "privacy-task-{}",
+                started.timestamp_nanos_opt().unwrap_or_default()
+            ),
             plan_id: plan.id.clone(),
             started_at: started.to_rfc3339(),
             finished_at: chrono::Utc::now().to_rfc3339(),
@@ -739,7 +776,9 @@ mod tests {
 
     #[test]
     fn exclusion_blocks_credentials_and_agent_sessions() {
-        assert!(is_excluded("/Users/x/Library/Application Support/Chrome/Default/Login Data"));
+        assert!(is_excluded(
+            "/Users/x/Library/Application Support/Chrome/Default/Login Data"
+        ));
         assert!(is_excluded("/Users/x/.claude/projects/a.jsonl"));
         assert!(is_excluded("/Users/x/.cachepal/quarantine/x"));
         assert!(!is_excluded("/Users/x/Library/Caches/Google/Chrome"));
@@ -777,7 +816,11 @@ mod tests {
         assert!(!plan.digest.is_empty());
 
         // 勾选不在清单中的项 → 拒绝。
-        assert!(engine.confirm(&plan.id, vec!["nope".into()], false).is_err());
+        assert!(
+            engine
+                .confirm(&plan.id, vec!["nope".into()], false)
+                .is_err()
+        );
         // 空勾选 → 拒绝。
         assert!(engine.confirm(&plan.id, vec![], false).is_err());
         std::fs::remove_dir_all(home).unwrap();
@@ -792,13 +835,23 @@ mod tests {
         let engine = Engine::new();
         let scan = engine.scan(&home.to_string_lossy()).unwrap();
         let plan = engine.prepare(&scan.scan_id, &[]).unwrap();
-        let cookie = plan.items.iter().find(|i| i.id == "chrome-cookies").unwrap();
+        let cookie = plan
+            .items
+            .iter()
+            .find(|i| i.id == "chrome-cookies")
+            .unwrap();
         assert!(cookie.requires_second_confirm);
         assert_eq!(
-            engine.confirm(&plan.id, vec!["chrome-cookies".into()], false).unwrap_err(),
+            engine
+                .confirm(&plan.id, vec!["chrome-cookies".into()], false)
+                .unwrap_err(),
             ERR_SECOND_CONFIRM
         );
-        assert!(engine.confirm(&plan.id, vec!["chrome-cookies".into()], true).is_ok());
+        assert!(
+            engine
+                .confirm(&plan.id, vec!["chrome-cookies".into()], true)
+                .is_ok()
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -811,7 +864,9 @@ mod tests {
         let engine = Engine::new();
         let scan = engine.scan(&home.to_string_lossy()).unwrap();
         let plan = engine.prepare(&scan.scan_id, &[]).unwrap();
-        let mut c = engine.confirm(&plan.id, vec!["chrome-cache".into()], false).unwrap();
+        let mut c = engine
+            .confirm(&plan.id, vec!["chrome-cache".into()], false)
+            .unwrap();
         c.digest = "tampered".into();
         assert_eq!(
             verify_confirmation(&plan, &c, chrono::Utc::now()).unwrap_err(),

@@ -5,8 +5,22 @@ members = [
   "crates/cachepal-services",
   "crates/cachepal-ai",
   "crates/cachepal-cli",
+  "crates/cachepal-legacy-core",
+  "crates/cachepal-legacy-platform",
+  "crates/cachepal-legacy-privileged",
+  "crates/cachepal-legacy-privileged-protocol",
 ]
 resolver = "2"
+
+# 扫描与哈希热路径在开发构建里也保持优化，避免 dev 下性能观测失真。
+[profile.dev.package.cachepal-core]
+opt-level = 2
+
+[profile.dev.package.cachepal-legacy-platform]
+opt-level = 2
+
+[profile.dev.package.blake3]
+opt-level = 3
 
 [workspace.package]
 version = "0.1.0"
@@ -17,4 +31,7 @@ repository = "https://github.com/HanoCode/CachePal"
 
 [workspace.dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
-rig = { version = "0.47", default-features = false, features = ["reqwest"] }
+# Keep the facade pinned: it provides rig-core plus the Agent runtime used by
+# cachepal-ai, while avoiding an unbounded semver upgrade in this security-
+# sensitive path.
+rig = { version = "0.47.2", default-features = false, features = ["reqwest", "agent"] }

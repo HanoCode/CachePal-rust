@@ -16,13 +16,16 @@ tauri-build = { version = "2.8", features = [] }
 cachepal-ai = { path = "../crates/cachepal-ai" }
 cachepal-core = { path = "../crates/cachepal-core" }
 cachepal-services = { path = "../crates/cachepal-services" }
+cachepal-legacy-core = { path = "../crates/cachepal-legacy-core" }
+cachepal-legacy-platform = { path = "../crates/cachepal-legacy-platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2.13", features = ["tray-icon"] }
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-os = "2"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2"
 tauri-plugin-store = "2"
@@ -33,3 +36,28 @@ tokio = { version = "1", features = ["time", "sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
 sha2 = "0.10"
 hex = "0.4"
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+
+[dev-dependencies]
+tauri = { version = "2.13", features = ["test"] }
+tokio = { version = "1", features = ["time", "sync", "test-util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSString", "NSGeometry", "NSNotification", "NSOperation", "block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSFont", "NSFontDescriptor", "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSPanel", "NSScreen", "NSButton", "NSControl", "NSView", "NSEvent", "NSRunningApplication", "NSWorkspace", "NSImage", "NSColor", "NSAttributedString", "NSStringDrawing", "NSGraphics", "NSAppearance", "NSAccessibilityProtocols", "block2"] }
+plist = "1.10.1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39.1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "windows")'.dependencies.windows]
+version = "0.62.2"
+features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility", "Win32_Graphics_Gdi", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common"]
+
+[target.'cfg(windows)'.dependencies]
+cachepal-legacy-privileged = { path = "../crates/cachepal-legacy-privileged" }
+cachepal-legacy-privileged-protocol = { path = "../crates/cachepal-legacy-privileged-protocol" }

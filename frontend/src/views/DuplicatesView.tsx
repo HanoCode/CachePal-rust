@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, FolderOpen, RefreshCw, Search, Trash2, Undo2, X } from "lucide-react";
 import { Events } from "@wailsio/runtime";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { EmptyState } from "@/components/EmptyState";
 import { FileScanIntro, ScanLocationPicker, type FileScanMode } from "@/components/FileScanIntro";
 import { VolumeScanDialog } from "@/components/FileScanModeDialogs";
@@ -32,7 +33,7 @@ import {
 } from "@/services/api";
 import { Hint } from "@/components/Hint";
 
-// 阈值预设（KB），对齐 mangodisk 的 DUPLICATE_FILE_MINIMUM_PRESETS。
+// 阈值预设（KB），对齐 CachePal 的 DUPLICATE_FILE_MINIMUM_PRESETS。
 const MIN_KB_PRESETS = [200, 1024, 10240, 102400, 512000];
 // 智能选择保留规则（与设置 duplicateKeeperRule 的取值一致）。
 type KeeperRule = "shortestPath" | "shortestName" | "oldestModified" | "newestModified";
@@ -44,7 +45,7 @@ function unwrapEvent(e: unknown): any {
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
-/** keeper 规则：在组内选出要保留的那一份（mangodisk suggestedGroupPaths 语义）。 */
+/** keeper 规则：在组内选出要保留的那一份（CachePal suggestedGroupPaths 语义）。 */
 function keeperOf(group: DupGroup, rule: KeeperRule): DupEntry | undefined {
   const list = [...group.members];
   const byPathLen = (a: DupEntry, b: DupEntry) => a.path.length - b.path.length;
@@ -521,6 +522,30 @@ export function DuplicatesView() {
 
       {phase === "done" && !deleteResult && groups.length > 0 && (
         <>
+          <AIAnalysisCard
+            mode="items"
+            domain="duplicates"
+            items={groups.map((g) => ({
+              id: g.id,
+              name: t("{count} 个副本", { count: g.members.length }),
+              category: "duplicates",
+              sizeBytes: g.reclaimBytes,
+              itemCount: g.members.length,
+              risk: "confirm",
+              selectable: g.members.some((m) => m.policy === "cleanable"),
+              note: g.sharedHint || undefined,
+            }))}
+            compact
+            onAdvice={(advice) => {
+              if (advice.action === "show_details" || advice.action === "navigate_to") {
+                // 定位建议的重复组：选中该组全部可清理成员，让它高亮可见。
+                const group = groups.find((g) => g.id === advice.target);
+                if (group) selectGroup(group);
+              } else if (advice.action === "run_scan") {
+                startScan();
+              }
+            }}
+          />
           <div className="mb-3 flex items-center justify-between gap-3 text-sm">
             <div>
               {t("发现 {count} 组重复文件", { count: result!.groupCount })}

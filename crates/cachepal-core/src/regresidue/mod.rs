@@ -27,15 +27,34 @@ const SYSTEM_DIRS: &[&str] = &[
 
 /// 拒绝清理的系统关键进程名。
 const SYSTEM_EXES: &[&str] = &[
-    "rundll32.exe", "svchost.exe", "cmd.exe", "powershell.exe", "regsvr32.exe",
-    "winlogon.exe", "taskmgr.exe", "conhost.exe", "smss.exe", "lsass.exe",
-    "services.exe", "spoolsv.exe", "explorer.exe", "csrss.exe", "wininit.exe",
+    "rundll32.exe",
+    "svchost.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "regsvr32.exe",
+    "winlogon.exe",
+    "taskmgr.exe",
+    "conhost.exe",
+    "smss.exe",
+    "lsass.exe",
+    "services.exe",
+    "spoolsv.exe",
+    "explorer.exe",
+    "csrss.exe",
+    "wininit.exe",
 ];
 
 /// 注册表命令中允许展开的环境变量白名单（未知变量保留原样）。
 pub const KNOWN_ENV_VARS: &[&str] = &[
-    "SystemRoot", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "USERPROFILE",
-    "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
+    "SystemRoot",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,7 +86,11 @@ pub enum DeleteOutcome {
 pub struct DeleteResult {
     pub ok: bool,
     /// 备份 .reg 文件路径（恢复：双击导入）。
-    #[serde(rename = "backupReg", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "backupReg",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub backup_reg: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
@@ -171,16 +194,32 @@ pub fn definitely_safe_to_delete(extracted_path: &str) -> bool {
 /// 只读枚举 HKCR\Applications，输出铁证四条件全过的残留。
 /// 非 Windows 平台返回空列表（平台实现在 Windows 上执行）。
 pub fn scan() -> Vec<Entry> {
+    scan_with(&crate::scan::CancelToken::default(), None)
+}
+
+/// 可取消版本：每次外部 reg 查询和每个应用之间都检查取消。
+/// progress(done, total, current) 在应用边界报告，调用方按 100ms 节流。
+pub fn scan_with(
+    cancel: &crate::scan::CancelToken,
+    progress: Option<&dyn Fn(usize, usize, &str)>,
+) -> Vec<Entry> {
     if !cfg!(target_os = "windows") {
         return Vec::new();
     }
-    let Ok(names) = reg_query_sub_keys(HKCR_APPLICATIONS) else {
+    let Ok(names) = reg_query_sub_keys_with(HKCR_APPLICATIONS, cancel) else {
         return Vec::new();
     };
     let mut entries: Vec<Entry> = Vec::new();
     let mut seen_exe: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for app_name in names {
-        let Ok(cmd) = reg_query_value(HKCR_APPLICATIONS, &app_name, r"shell\open\command") else {
+    let total = names.len();
+    for (index, app_name) in names.into_iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Vec::new();
+        }
+        if let Some(report) = progress {
+            report(index, total, &app_name);
+        }
+        let Ok(cmd) = reg_query_value_with(HKCR_APPLICATIONS, &app_name, r"shell\open\command", cancel) else {
             continue;
         };
         let exe = expand_env_vars(&extract_exe_path(&cmd));
@@ -202,14 +241,21 @@ pub fn scan() -> Vec<Entry> {
             related_paths: Vec::new(),
         });
     }
+    if let Some(report) = progress {
+        report(total, total, "完成");
+    }
     entries
 }
 
-fn reg_query_sub_keys(path: &str) -> Result<Vec<String>, String> {
-    let out = crate::executil::run(
+fn reg_query_sub_keys_with(
+    path: &str,
+    cancel: &crate::scan::CancelToken,
+) -> Result<Vec<String>, String> {
+    let out = crate::executil::run_cancellable(
         "reg",
         &["query", &format!(r"HKEY_CLASSES_ROOT\{path}"), "/s"],
         std::time::Duration::from_secs(20),
+        cancel,
     )?;
     let mut names = Vec::new();
     for line in out.lines() {
@@ -228,8 +274,13 @@ fn reg_query_sub_keys(path: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-fn reg_query_value(path: &str, name: &str, value_name: &str) -> Result<String, String> {
-    let out = crate::executil::run(
+fn reg_query_value_with(
+    path: &str,
+    name: &str,
+    value_name: &str,
+    cancel: &crate::scan::CancelToken,
+) -> Result<String, String> {
+    let out = crate::executil::run_cancellable(
         "reg",
         &[
             "query",
@@ -238,6 +289,7 @@ fn reg_query_value(path: &str, name: &str, value_name: &str) -> Result<String, S
             value_name,
         ],
         std::time::Duration::from_secs(20),
+        cancel,
     )?;
     for line in out.lines() {
         let line = line.trim();
@@ -366,7 +418,9 @@ mod tests {
         assert!(!definitely_safe_to_delete(r"C:\Windows\System32\foo.exe"));
         assert!(!definitely_safe_to_delete(r"C:\Windows\System32\cmd.exe"));
         // 非系统路径且文件不存在时才算「铁证」通过（Go 版语义一致）。
-        assert!(definitely_safe_to_delete(r"C:\Users\x\AppData\Roaming\app.exe"));
+        assert!(definitely_safe_to_delete(
+            r"C:\Users\x\AppData\Roaming\app.exe"
+        ));
     }
 
     #[test]

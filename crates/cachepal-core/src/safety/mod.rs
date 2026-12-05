@@ -5,6 +5,7 @@
 //! 全部逻辑纯函数化（除 symlink 检测），便于穷举单测。
 
 use crate::rule::Registry;
+use glob::Pattern;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -82,6 +83,59 @@ pub struct RedlinePath {
     pub category: RedlineCategory,
 }
 
+/// 预编译的 deny glob：避免扫描时对每个文件重新解析 glob 模式。
+#[derive(Debug, Clone)]
+struct CompiledDenyGlob {
+    raw: String,
+    base: Option<Pattern>,
+    full: Option<Pattern>,
+    directory_prefix: Option<PathBuf>,
+}
+
+impl CompiledDenyGlob {
+    fn compile(pattern: &str) -> Self {
+        if pattern.is_empty() {
+            return Self {
+                raw: pattern.to_owned(),
+                base: None,
+                full: None,
+                directory_prefix: None,
+            };
+        }
+        if !pattern.contains(std::path::MAIN_SEPARATOR) {
+            return Self {
+                raw: pattern.to_owned(),
+                base: Pattern::new(pattern).ok(),
+                full: None,
+                directory_prefix: None,
+            };
+        }
+        let directory_prefix = pattern
+            .strip_suffix(&format!("{}*", std::path::MAIN_SEPARATOR))
+            .map(PathBuf::from);
+        Self {
+            raw: pattern.to_owned(),
+            base: None,
+            full: Pattern::new(pattern).ok(),
+            directory_prefix,
+        }
+    }
+
+    fn matches(&self, clean: &str, path: &Path, base: &str) -> bool {
+        if let Some(pattern) = &self.base {
+            return pattern.matches(base);
+        }
+        if let Some(pattern) = &self.full
+            && pattern.matches(clean)
+        {
+            return true;
+        }
+        self.directory_prefix
+            .as_ref()
+            .is_some_and(|prefix| path == prefix || path.starts_with(prefix))
+    }
+}
+
 /// 编译后的安全策略。
 #[derive(Debug, Clone)]
 pub struct Policy {
@@ -93,6 +147,7 @@ pub struct Policy {
     allow_paths: Vec<PathBuf>,
     user_dir_prefixes: HashSet<PathBuf>,
     protected_set: HashSet<PathBuf>,
+    deny_patterns: Vec<CompiledDenyGlob>,
 }
 
 impl Policy {
@@ -170,6 +225,11 @@ impl Policy {
             })
             .collect();
 
+        let deny_patterns = deny_globs
+            .iter()
+            .map(|pattern| CompiledDenyGlob::compile(pattern))
+            .collect();
+
         Self {
             root: home,
             protected,
@@ -179,6 +239,7 @@ impl Policy {
             allow_paths,
             user_dir_prefixes,
             protected_set,
+            deny_patterns,
         }
     }
 
@@ -233,9 +294,13 @@ impl Policy {
                 return Err(format!("protected subtree: {}", prefix.display()));
             }
         }
-        for glob in &self.deny_globs {
-            if matches_deny_glob(glob, &s, &p) {
-                return Err(format!("denied by policy: {glob}"));
+        let base = p
+            .file_name()
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_default();
+        for compiled in &self.deny_patterns {
+            if compiled.matches(&s, &p, &base) {
+                return Err(format!("denied by policy: {}", compiled.raw));
             }
         }
         if !self.allow_symlinks && path_is_symlink(&p) {
@@ -458,32 +523,6 @@ fn path_is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path)
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false)
-}
-
-fn matches_deny_glob(pattern: &str, clean: &str, path: &Path) -> bool {
-    if pattern.is_empty() {
-        return false;
-    }
-    let base = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if !pattern.contains(std::path::MAIN_SEPARATOR) {
-        return glob::Pattern::new(pattern)
-            .map(|p| p.matches(&base))
-            .unwrap_or(false);
-    }
-    if glob::Pattern::new(pattern)
-        .map(|p| p.matches(clean))
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    if let Some(prefix) = pattern.strip_suffix(&format!("{}*", std::path::MAIN_SEPARATOR)) {
-        let prefix = PathBuf::from(prefix);
-        return path == prefix || path.starts_with(&prefix);
-    }
-    false
 }
 
 #[cfg(test)]

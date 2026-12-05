@@ -67,7 +67,11 @@ impl UninstallService {
             .iter()
             .map(|a| {
                 let protected = uninstall::protected(&a.bundle_id);
-                let leftovers = if protected { Vec::new() } else { uninstall::find_leftovers(a) };
+                let leftovers = if protected {
+                    Vec::new()
+                } else {
+                    uninstall::find_leftovers(a)
+                };
                 json!({
                     "name": a.name,
                     "path": a.path,
@@ -154,7 +158,9 @@ impl UninstallService {
         }
         let (apps, _report) = uninstall::installed_apps_with_report();
         let Some(target) = apps.iter().find(|a| a.path == app_path) else {
-            items.push(json!({"path": app_path, "status": "failed", "note": "应用不在清单中，拒绝操作"}));
+            items.push(
+                json!({"path": app_path, "status": "failed", "note": "应用不在清单中，拒绝操作"}),
+            );
             failed += 1;
             return uninstall_result(items, deleted, skipped, failed, reclaimed, false);
         };
@@ -181,7 +187,9 @@ impl UninstallService {
             let ok = known.iter().any(|l| &l.path == p);
             if !ok {
                 skipped += 1;
-                items.push(json!({"path": p, "status": "skipped", "note": "不在该应用的残留清单中"}));
+                items.push(
+                    json!({"path": p, "status": "skipped", "note": "不在该应用的残留清单中"}),
+                );
                 continue;
             }
             cands.push(Candidate {
@@ -207,7 +215,14 @@ impl UninstallService {
         }
         let registry = rule::builtin_registry();
         let policy = cachepal_core::safety::Policy::new(&home(), &registry, false);
-        let results = clean::execute(&cands, &CleanOptions::default(), Method::Trash, false, &policy, &bin);
+        let results = clean::execute(
+            &cands,
+            &CleanOptions::default(),
+            Method::Trash,
+            false,
+            &policy,
+            &bin,
+        );
         let task_id = clean::task_id();
         for (i, r) in results.iter().enumerate() {
             let path = cands
@@ -290,7 +305,14 @@ impl UninstallService {
         }
         let registry = rule::builtin_registry();
         let policy = cachepal_core::safety::Policy::new(&home(), &registry, false);
-        let results = clean::execute(&cands, &CleanOptions::default(), Method::Trash, false, &policy, &bin);
+        let results = clean::execute(
+            &cands,
+            &CleanOptions::default(),
+            Method::Trash,
+            false,
+            &policy,
+            &bin,
+        );
         let task_id = clean::task_id();
         for (i, r) in results.iter().enumerate() {
             let path = cands
@@ -315,7 +337,12 @@ impl UninstallService {
     }
 
     /// 执行官方卸载命令：命令由后端按扫描到的稳定 ID 构造，前端不能传命令串。
-    pub fn execute_official_uninstall(&self, enabled: bool, app_path: &str, confirm: bool) -> Value {
+    pub fn execute_official_uninstall(
+        &self,
+        enabled: bool,
+        app_path: &str,
+        confirm: bool,
+    ) -> Value {
         if !enabled {
             return json!({"ok": false, "error": "应用卸载未启用"});
         }
@@ -338,7 +365,9 @@ impl UninstallService {
             .status()
         {
             Ok(st) if st.success() => json!({"ok": true, "command": argv}),
-            Ok(st) => json!({"ok": false, "error": format!("官方卸载命令退出码 {}", st.code().unwrap_or(-1))}),
+            Ok(st) => {
+                json!({"ok": false, "error": format!("官方卸载命令退出码 {}", st.code().unwrap_or(-1))})
+            }
             Err(e) => json!({"ok": false, "error": e.to_string()}),
         }
     }
@@ -430,7 +459,11 @@ fn stat_size(path: &Path) -> i64 {
         return meta.len() as i64;
     }
     let mut total = 0i64;
-    for entry in walkdir::WalkDir::new(path).follow_links(false).into_iter().flatten() {
+    for entry in walkdir::WalkDir::new(path)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
         if entry.file_type().is_file()
             && let Ok(m) = entry.metadata()
         {
@@ -525,14 +558,8 @@ pub fn clean_workbench_aggregate() -> Value {
     let policy = cachepal_core::safety::Policy::new(&home(), &registry, false);
     let options = cachepal_core::scan::ScanOptions::default();
     let cancel = cachepal_core::scan::CancelToken::new();
-    let (plan, _cancelled) = cachepal_core::scan::scan(
-        &home(),
-        &registry,
-        &policy,
-        &options,
-        &cancel,
-        None,
-    );
+    let (plan, _cancelled) =
+        cachepal_core::scan::scan(&home(), &registry, &policy, &options, &cancel, None);
     let mut by_category: std::collections::BTreeMap<String, (i64, i64, i64)> =
         std::collections::BTreeMap::new();
     for c in &plan.candidates {
@@ -582,13 +609,14 @@ pub fn skills_search_catalog(query: &str) -> Value {
 /// 安装目录中的技能：只复制已存在于本机的目录。
 pub fn skills_install_catalog(name: &str, dirs: &[String]) -> Value {
     let src = skills::scan(dirs, &home().to_string_lossy());
-    let Some(info) = src.skills.iter().find(|s| s.name == name || s.dir_name == name) else {
+    let Some(info) = src
+        .skills
+        .iter()
+        .find(|s| s.name == name || s.dir_name == name)
+    else {
         return json!({"ok": false, "error": format!("本机没有技能: {name}")});
     };
-    let target_root = dirs
-        .first()
-        .map(PathBuf::from)
-        .unwrap_or_else(home);
+    let target_root = dirs.first().map(PathBuf::from).unwrap_or_else(home);
     let dest = target_root.join(&info.dir_name);
     if dest.exists() {
         return json!({"ok": false, "error": "目标目录已存在"});
@@ -658,10 +686,12 @@ mod tests {
         let svc = UninstallService::new();
         let v = svc.uninstall(true, "/Applications/Definitely-Not-Installed.app", &[]);
         assert_eq!(v["failedCount"], 1);
-        assert!(v["items"][0]["note"]
-            .as_str()
-            .unwrap()
-            .contains("不在清单中"));
+        assert!(
+            v["items"][0]["note"]
+                .as_str()
+                .unwrap()
+                .contains("不在清单中")
+        );
     }
 
     #[test]

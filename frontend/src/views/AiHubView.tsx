@@ -34,6 +34,7 @@ import { trashAiItems, undoAiTrash, openPath, fetchAiUsage } from "@/services/ap
 import { useToastStore } from "@/stores/toastStore";
 import { SizeText } from "@/components/SizeText";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { Drawer } from "@/components/Drawer";
 import { Modal } from "@/components/Modal";
 import { ToolEmptyState } from "@/components/FileScanIntro";
@@ -673,6 +674,30 @@ export function AiHubView({
           />
         ) : (
           <>
+            <div className="mb-3">
+              <AIAnalysisCard
+                mode="items"
+                domain="ai-assets"
+                items={allItems.slice(0, 80).map((it) => ({
+                  id: it.targetID,
+                  name: it.name,
+                  category: it.agentKey || "model",
+                  sizeBytes: it.sizeBytes,
+                  itemCount: it.fileCount,
+                  risk: it.risk,
+                  selectable: false,
+                }))}
+                compact
+                onAdvice={(advice) => {
+                  if (advice.action === "show_details" || advice.action === "navigate_to") {
+                    const item = allItems.find((x) => x.targetID === advice.target);
+                    if (item) setDetailItem(item);
+                  } else if (advice.action === "run_scan") {
+                    void load();
+                  }
+                }}
+              />
+            </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {installed.map((a) => {
                 const st = agentSelState(a);

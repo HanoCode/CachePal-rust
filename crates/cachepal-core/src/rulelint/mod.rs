@@ -72,7 +72,11 @@ fn issue(rule: &Rule, severity: &str, code: &str, message: String) -> Issue {
 /// 体检整个注册表。`goos` 为空时按当前平台推断。
 pub fn run(registry: &Registry, home: impl AsRef<Path>, goos: &str) -> Result {
     let home = home.as_ref().to_path_buf();
-    let goos = if goos.is_empty() { platform_name() } else { goos };
+    let goos = if goos.is_empty() {
+        platform_name()
+    } else {
+        goos
+    };
     let mut out = Result {
         goos: goos.into(),
         home: home.display().to_string(),
@@ -168,7 +172,8 @@ fn check_targets(res: &mut Result, rule: &Rule, home: &Path, goos: &str) -> bool
             rule,
             ERROR,
             "noTarget",
-            "rule declares no paths, no command and no discover_roots; it can never match anything".into(),
+            "rule declares no paths, no command and no discover_roots; it can never match anything"
+                .into(),
         ));
         return false;
     }
@@ -301,7 +306,9 @@ pub fn path_platform(p: &str) -> &'static str {
     if lower.contains("appdata")
         || lower.contains("programdata")
         || p.contains('\\')
-        || (p.len() > 2 && p.as_bytes()[1] == b':' && (p.as_bytes()[2] == b'\\' || p.as_bytes()[2] == b'/'))
+        || (p.len() > 2
+            && p.as_bytes()[1] == b':'
+            && (p.as_bytes()[2] == b'\\' || p.as_bytes()[2] == b'/'))
     {
         return "windows";
     }
@@ -371,7 +378,7 @@ fn normalize(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rule::{builtin_registry, Rule};
+    use crate::rule::{Rule, builtin_registry};
 
     fn rule_with_paths(paths: &[&str]) -> Rule {
         Rule {

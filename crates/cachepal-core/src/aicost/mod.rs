@@ -80,9 +80,7 @@ pub fn lookup(model: &str, prices: &HashMap<String, Price>) -> Option<Price> {
         if c.len() < 2 || c == key {
             continue;
         }
-        if key.starts_with(&c)
-            && best.is_none_or(|b| c.len() > normalize(b).len())
-        {
+        if key.starts_with(&c) && best.is_none_or(|b| c.len() > normalize(b).len()) {
             best = Some(candidate);
         }
     }

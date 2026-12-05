@@ -300,7 +300,10 @@ pub fn read_pack(data: &[u8]) -> Result<ParsedPack, String> {
             continue;
         }
         // 符号链接直接拒绝（zip 的 unix mode 高位）。
-        if f.unix_mode().map(|m| m & 0o170000 == 0o120000).unwrap_or(false) {
+        if f.unix_mode()
+            .map(|m| m & 0o170000 == 0o120000)
+            .unwrap_or(false)
+        {
             return Err(format!("规则包含符号链接: {name:?}"));
         }
         let clean = name.trim_start_matches("./").to_string();
@@ -600,7 +603,11 @@ mod tests {
         };
         let r = install_pack(&home, &pack, "abc", "remote", true, true).unwrap();
         assert!(r.ok);
-        assert!(rule_pack_dir(&home, "demo-pack").join("rules/demo.toml").exists());
+        assert!(
+            rule_pack_dir(&home, "demo-pack")
+                .join("rules/demo.toml")
+                .exists()
+        );
         let led = read_ledger(&home);
         assert_eq!(led.packs.len(), 1);
         assert!(led.find("demo-pack").unwrap().enabled);

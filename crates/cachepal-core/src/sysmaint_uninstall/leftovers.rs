@@ -1,7 +1,7 @@
 //! 残留发现：11 类 bundle ID 精确位置 + 名称变体三类位置 + Group Containers
 //! 包含匹配。兄弟安装位守卫：同 bundle ID 在别处仍安装时只移除 .app 本体。
 
-use super::{is_ignored_orphan, name_variants, App};
+use super::{App, is_ignored_orphan, name_variants};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,11 @@ const VARIANT_LOCATIONS: &[&str] = &[
 ];
 
 /// 上游（Homebrew Cask）声明的固定残留位置。
-pub const CATALOG_LEFTOVER_LOCATIONS: &[&str] = &["Library/Caches", "Library/Logs", "Library/Application Support"];
+pub const CATALOG_LEFTOVER_LOCATIONS: &[&str] = &[
+    "Library/Caches",
+    "Library/Logs",
+    "Library/Application Support",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +115,11 @@ pub fn find_leftovers(app: &App) -> Vec<Leftover> {
     }
     let mut found = Vec::new();
     let mut seen = HashSet::new();
-    let add = |path: PathBuf, location: &str, kind: &str, found: &mut Vec<Leftover>, seen: &mut HashSet<String>| {
+    let add = |path: PathBuf,
+               location: &str,
+               kind: &str,
+               found: &mut Vec<Leftover>,
+               seen: &mut HashSet<String>| {
         let key = path.to_string_lossy().into_owned();
         if !seen.insert(key) {
             return;
@@ -158,7 +166,13 @@ pub fn find_leftovers(app: &App) -> Vec<Leftover> {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if name.ends_with(bundle_id.as_str()) || name.contains(bundle_id.as_str()) {
-                    add(group_dir.join(&name), "Library/Group Containers", "group", &mut found, &mut seen);
+                    add(
+                        group_dir.join(&name),
+                        "Library/Group Containers",
+                        "group",
+                        &mut found,
+                        &mut seen,
+                    );
                 }
             }
         }
@@ -201,8 +215,12 @@ mod tests {
             bundle_id: format!("com.ignored.demo.{}", std::process::id()),
             ..App::default()
         };
-        let _g = crate::sysmaint_uninstall::tests::ORPHAN_TEST_LOCK.lock().unwrap();
-        assert!(crate::sysmaint_uninstall::mark_ignored_orphan(&app.bundle_id));
+        let _g = crate::sysmaint_uninstall::tests::ORPHAN_TEST_LOCK
+            .lock()
+            .unwrap();
+        assert!(crate::sysmaint_uninstall::mark_ignored_orphan(
+            &app.bundle_id
+        ));
         assert!(find_leftovers(&app).is_empty());
         crate::sysmaint_uninstall::mark_ignored_orphan("");
         let _ = temp_home("ignored");

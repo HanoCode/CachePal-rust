@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 /// 视为系统程序的路径前缀：这些启动项只读。
-const SYSTEM_PROGRAM_PREFIXES: &[&str] = &["/System/", "/usr/sbin/", "/usr/libexec/", "/bin/", "/sbin/"];
+const SYSTEM_PROGRAM_PREFIXES: &[&str] =
+    &["/System/", "/usr/sbin/", "/usr/libexec/", "/bin/", "/sbin/"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,9 +43,17 @@ pub struct Item {
     pub can_toggle: bool,
     /// launchctl 状态不可得（fail-closed，锁定操作）。
     pub unknown: bool,
-    #[serde(rename = "appleSystem", default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        rename = "appleSystem",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub apple_system: bool,
-    #[serde(rename = "iconDataUrl", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "iconDataUrl",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub icon_data_url: String,
     /// 启动参数（不含程序本身）。
     #[serde(default)]
@@ -201,7 +210,10 @@ fn parse_plist(path: &Path, source: Source) -> Item {
     }
     let program = xml_value(&xml, "Program");
     item.program = if program.is_empty() {
-        array_strings(&xml, "ProgramArguments").first().cloned().unwrap_or_default()
+        array_strings(&xml, "ProgramArguments")
+            .first()
+            .cloned()
+            .unwrap_or_default()
     } else {
         program
     };
@@ -210,9 +222,7 @@ fn parse_plist(path: &Path, source: Source) -> Item {
         item.arguments = args[1..].join(" ");
     }
     if item.program.ends_with(".app/Contents/MacOS")
-        || item
-            .program
-            .contains(".app/Contents/MacOS/")
+        || item.program.contains(".app/Contents/MacOS/")
     {
         item.kind = "登录项".into();
     }
@@ -229,7 +239,9 @@ fn lock_if_system(item: &mut Item) {
         item.apple_system = true;
     }
     if !item.program.is_empty()
-        && SYSTEM_PROGRAM_PREFIXES.iter().any(|p| item.program.starts_with(p))
+        && SYSTEM_PROGRAM_PREFIXES
+            .iter()
+            .any(|p| item.program.starts_with(p))
     {
         item.apple_system = true;
     }
@@ -263,8 +275,14 @@ pub fn scan() -> Result<Vec<Item>, String> {
             if name.ends_with(".plist") && !e.file_type().map(|t| t.is_dir()).unwrap_or(true) {
                 let mut item = parse_plist(&dir.join(&name), source);
                 if state_ok {
-                    item.loaded = loaded.as_ref().map(|m| m.get(&item.label).copied().unwrap_or(false)).unwrap_or(false);
-                    item.disabled = disabled.as_ref().map(|m| m.get(&item.label).copied().unwrap_or(false)).unwrap_or(false);
+                    item.loaded = loaded
+                        .as_ref()
+                        .map(|m| m.get(&item.label).copied().unwrap_or(false))
+                        .unwrap_or(false);
+                    item.disabled = disabled
+                        .as_ref()
+                        .map(|m| m.get(&item.label).copied().unwrap_or(false))
+                        .unwrap_or(false);
                 } else {
                     item.unknown = true;
                 }

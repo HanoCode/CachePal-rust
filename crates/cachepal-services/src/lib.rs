@@ -2,14 +2,15 @@
 //! 已实现的调用返回 Value，未移植的调用返回 NotImplemented，
 //! 前端据此决定使用真实结果还是只读 fixture。
 
+pub mod aianalysis;
 pub mod disk;
 pub mod engine;
 pub mod feature_services;
 pub mod fileanalysis;
 pub mod platform_services;
 pub mod settings;
-pub mod uninstall_services;
 pub mod sysmaint;
+pub mod uninstall_services;
 
 use cachepal_ai::AiProvider;
 use serde::Serialize;
@@ -50,6 +51,41 @@ fn platform() -> &'static PlatformServices {
 
 /// 按调用名分派。阶段 B 方法先走真实引擎；其余仍返回 NotImplemented。
 pub fn dispatch(call: &str, args: Vec<Value>) -> ServiceEnvelope {
+    // 取消必须在任何长任务持有服务锁之前生效，否则按钮只能等扫描自然结束。
+    if call == "TaskService.CancelScan" {
+        return ServiceEnvelope::value(serde_json::json!(engine::request_scan_cancel()));
+    }
+    // 业务扫描取消同样在拿任何服务锁之前置位；否则扫描持锁时按钮只能排队。
+    let business_cancel = match call {
+        "RegistryService.CancelScan" => Some("registry"),
+        "ContextMenuService.CancelScan" => Some("contextMenu"),
+        "SystemOptimizationService.CancelScan" => Some("optimization"),
+        "PrivacyService.CancelScan" => Some("privacy"),
+        "SlimService.CancelWinSxSAnalyze" => Some("winsxs"),
+        _ => None,
+    };
+    if let Some(key) = business_cancel {
+        let token_cancelled = sysmaint::request_cancel(key);
+        let slim_cancelled = key == "winsxs"
+            && cachepal_core::sysmaint_slim::cancel_winsxs_analyze();
+        return ServiceEnvelope::value(json!(token_cancelled || slim_cancelled));
+    }
+    // 扫描开始时换发令牌：旧扫描的取消请求不会误伤新扫描。
+    match call {
+        "RegistryService.Scan" => {
+            sysmaint::begin_scan("registry");
+        }
+        "ContextMenuService.Scan" => {
+            sysmaint::begin_scan("contextMenu");
+        }
+        "SystemOptimizationService.Scan" => {
+            sysmaint::begin_scan("optimization");
+        }
+        "PrivacyService.Scan" => {
+            sysmaint::begin_scan("privacy");
+        }
+        _ => {}
+    }
     if let Some(value) = dispatch_platform(call, args.clone()) {
         return ServiceEnvelope::value(value);
     }
@@ -78,6 +114,32 @@ pub fn dispatch(call: &str, args: Vec<Value>) -> ServiceEnvelope {
         return ServiceEnvelope::value(value);
     }
     match call {
+        "AuditService.Matrix" => ServiceEnvelope::value(feature_services::audit_matrix()),
+        "AuditService.List" => ServiceEnvelope::value(feature_services::audit_list()),
+        "AuditService.Clear" => ServiceEnvelope::value(feature_services::audit_clear()),
+        "ProjectsService.Environments" => {
+            ServiceEnvelope::value(feature_services::environment_report(
+                &args
+                    .first()
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<String>>()
+                    })
+                    .unwrap_or_default(),
+            ))
+        }
+        "BehaviorMonitorService.Snapshot" => {
+            ServiceEnvelope::value(feature_services::behavior_monitor_snapshot())
+        }
+        "SnapshotService.Export" => ServiceEnvelope::value(feature_services::snapshot_export(
+            args.first().and_then(Value::as_str).unwrap_or(""),
+        )),
+        "SnapshotService.Import" => ServiceEnvelope::value(feature_services::snapshot_import(
+            args.first().and_then(Value::as_str).unwrap_or(""),
+        )),
         "app.metadata" => ServiceEnvelope::value(json!({
             "name": "CachePal",
             "edition": "rust",
@@ -105,7 +167,12 @@ fn dispatch_uninstall(call: &str, args: Vec<Value>) -> Option<Value> {
     let str_list = |idx: usize| -> Vec<String> {
         args.get(idx)
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.to_string()).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_string())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     match call {
@@ -116,33 +183,56 @@ fn dispatch_uninstall(call: &str, args: Vec<Value>) -> Option<Value> {
         "UninstallService.StartScan" => {
             Some(uninstall_services::uninstall_service().start_scan(enabled))
         }
-        "UninstallService.CancelScan" => Some(json!(uninstall_services::uninstall_service().cancel_scan())),
+        "UninstallService.CancelScan" => {
+            Some(json!(uninstall_services::uninstall_service().cancel_scan()))
+        }
         "UninstallService.Size" => {
             let path = args.first().and_then(Value::as_str).unwrap_or("");
             Some(uninstall_services::uninstall_service().size(enabled, path))
         }
         "UninstallService.Uninstall" => {
-            let path = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let path = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(uninstall_services::uninstall_service().uninstall(enabled, &path, &str_list(1)))
         }
         "UninstallService.CleanResidues" => {
             Some(uninstall_services::uninstall_service().clean_residues(enabled, &str_list(0)))
         }
         "UninstallService.ExecuteOfficialUninstall" => {
-            let path = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let path = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let confirm = args.get(1).and_then(Value::as_bool).unwrap_or(false);
-            Some(uninstall_services::uninstall_service().execute_official_uninstall(enabled, &path, confirm))
+            Some(
+                uninstall_services::uninstall_service()
+                    .execute_official_uninstall(enabled, &path, confirm),
+            )
         }
         "UninstallService.IgnoreOrphan" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            Some(json!(uninstall_services::uninstall_service().ignore_orphan(&id)))
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Some(json!(
+                uninstall_services::uninstall_service().ignore_orphan(&id)
+            ))
         }
         "UninstallService.History" => Some(uninstall_services::uninstall_service().history()),
         "UninstallService.ClearHistory" => {
             Some(uninstall_services::uninstall_service().clear_history())
         }
         "UninstallService.Undo" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(json!(uninstall_services::uninstall_service().undo(&id)))
         }
         "SystemOptimizationService.Prepare" => {
@@ -180,53 +270,109 @@ fn dispatch_uninstall(call: &str, args: Vec<Value>) -> Option<Value> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(uninstall_services::optimization_execute(&changes))
+            let result = uninstall_services::optimization_execute(&changes);
+            feature_services::audit_record(
+                "system.optimize",
+                "optimization-plan",
+                "系统优化逐项应用，可通过回滚恢复的项目依赖实现",
+                true,
+                &result,
+            );
+            Some(result)
         }
-        "SystemOptimizationService.CancelScan" => Some(json!(false)),
-        "CleanWorkbenchService.Aggregate" => {
-            Some(uninstall_services::clean_workbench_aggregate())
+        "SystemOptimizationService.CancelScan" => {
+            Some(json!(sysmaint::request_cancel("optimization")))
         }
+        "CleanWorkbenchService.Aggregate" => Some(uninstall_services::clean_workbench_aggregate()),
         "CleanWorkbenchService.Undo" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(json!(feature_services::restore_undo(&id)))
         }
         "SkillsService.BrowseSkillRepository" => {
-            let repo = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            let r = args.get(1).and_then(Value::as_str).unwrap_or("").to_string();
-            let sub = args.get(2).and_then(Value::as_str).unwrap_or("").to_string();
-            Some(uninstall_services::skills_browse_repository(&repo, &r, &sub))
+            let repo = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let r = args
+                .get(1)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let sub = args
+                .get(2)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Some(uninstall_services::skills_browse_repository(
+                &repo, &r, &sub,
+            ))
         }
         "SkillsService.SearchSkillCatalog" => {
-            let q = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let q = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(uninstall_services::skills_search_catalog(&q))
         }
         "SkillsService.InstallCatalogSkill" => {
-            let name = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let name = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let dirs = str_list(1);
             Some(uninstall_services::skills_install_catalog(&name, &dirs))
         }
         "SkillsService.BindCatalogSkillSource" => {
-            let folder = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            let name = args.get(1).and_then(Value::as_str).unwrap_or("").to_string();
-            let repo = args.get(2).and_then(Value::as_str).unwrap_or("").to_string();
-            let r = args.get(3).and_then(Value::as_str).unwrap_or("").to_string();
-            Some(uninstall_services::skills_bind_source(&folder, &name, &repo, &r))
+            let folder = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let name = args
+                .get(1)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let repo = args
+                .get(2)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let r = args
+                .get(3)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Some(uninstall_services::skills_bind_source(
+                &folder, &name, &repo, &r,
+            ))
         }
         "SkillsService.ListSkillHistory" => {
-            let folder = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let folder = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(uninstall_services::skills_list_history(&folder))
         }
         "SkillsService.RestoreSkillVersion" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let replace = args.get(1).and_then(Value::as_bool).unwrap_or(false);
             Some(uninstall_services::skills_restore_version(&id, replace))
         }
-        "SkillsService.UpgradeSkills" => {
-            Some(uninstall_services::skills_upgrade(&str_list(0)))
-        }
-        "UpdateService.Apply" => {
-            Some(platform_services::update_service().install())
-        }
+        "SkillsService.UpgradeSkills" => Some(uninstall_services::skills_upgrade(&str_list(0))),
+        "UpdateService.Apply" => Some(platform_services::update_service().install()),
         _ => None,
     }
 }
@@ -293,7 +439,11 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
         "SkillsService.List" => Some(feature_services::skills_list(&current)),
         "SkillsService.Trash" => Some(feature_services::skills_trash(&current, &str_list(0))),
         "SkillsService.Undo" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(json!(feature_services::skills_undo(&id)))
         }
         "SkillsService.ListSkillInstallTargets" => {
@@ -304,7 +454,11 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
         "SkillsService.CancelSkillUpdateCheck" => Some(json!(false)),
         "RestoreCenterService.List" => Some(feature_services::restore_list()),
         "RestoreCenterService.Undo" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(feature_services::restore_undo(&id))
         }
         "RestoreCenterService.OpenBackupLocation" => Some(feature_services::restore_open_backup()),
@@ -324,29 +478,55 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
             let roots = str_list(0);
             let min_mb = args.get(1).and_then(Value::as_i64).unwrap_or(50);
             let include_review = args.get(2).and_then(Value::as_bool).unwrap_or(false);
-            Some(feature_services::purge_projects(roots, min_mb, include_review))
+            Some(feature_services::purge_projects(
+                roots,
+                min_mb,
+                include_review,
+            ))
         }
-        "WorkbenchService.AttributionReport" => Some(feature_services::attribution_report(str_list(0))),
-        "WorkbenchService.MCPSetup" => {
-            let client = args.first().and_then(Value::as_str).unwrap_or("all").to_string();
-            Some(feature_services::mcp_setup(&client))
+        "WorkbenchService.AttributionReport" => {
+            Some(feature_services::attribution_report(str_list(0)))
         }
-        "WorkbenchService.EnableMCPDelete" => Some(json!({"ok": true, "enabled": true})),
-        "WorkbenchService.DisableMCPDelete" => Some(json!({"ok": true, "enabled": false})),
+        "WorkbenchService.MCPSetup" => Some(feature_services::mcp_setup_panel()),
+        "WorkbenchService.EnableMCPDelete" => {
+            let allowlist: Vec<String> = args
+                .first()
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let max_bytes_mb = args.get(1).and_then(Value::as_i64).unwrap_or(0);
+            let ttl_hours = args.get(2).and_then(Value::as_i64).unwrap_or(24) as i32;
+            Some(feature_services::mcp_enable_delete(
+                allowlist,
+                max_bytes_mb,
+                ttl_hours,
+            ))
+        }
+        "WorkbenchService.DisableMCPDelete" => Some(feature_services::mcp_disable_delete()),
         "SystemStatusService.Snapshot" => Some(feature_services::status_snapshot()),
         "SystemStatusService.MachineInfo" => Some(feature_services::machine_info()),
         "AiExplainService.ExplainItem" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            Some(feature_services::explain_item(&current, &id))
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            Some(json!(feature_services::explain_item_stream(&item)))
         }
-        "AiExplainService.ExplainSummary" => Some(feature_services::explain_summary(&current)),
+        "AiExplainService.ExplainSummary" => {
+            Some(json!(feature_services::explain_summary(&current)))
+        }
         "AiExplainService.AnalyzeSystem" => {
             let req = args.first().cloned().unwrap_or(Value::Null);
             Some(feature_services::analyze_system(&current, &req))
         }
-        "AiExplainService.CancelExplain" => Some(json!(feature_services::cancel_explain())),
+        "AiExplainService.CancelExplain" => {
+            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            Some(json!(feature_services::cancel_explain(&id)))
+        }
         "AiExplainService.TestAIConnection" => {
-            Some(feature_services::test_ai_connection(&current))
+            Some(json!(feature_services::test_ai_connection(&current)))
         }
         "AppCatalogService.Info" => Some(feature_services::appcatalog_info()),
         "AppCatalogService.Update" => {
@@ -361,10 +541,52 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
         "AppUpdatesService.Supported" => Some(feature_services::appupdates_supported()),
         "AppUpdatesService.Upgrade" => Some(feature_services::appupdates_upgrade()),
         "AIAgentsService.List" => Some(feature_services::ai_agents_list()),
+        "AIAgentsService.MCPDeclarations" => Some(feature_services::ai_mcp_declarations()),
         "AIAgentsService.Trash" => Some(feature_services::ai_agents_trash(&str_list(0))),
-        "AIAgentsService.Undo" => Some(json!(false)),
+        "AIAgentsService.Undo" => {
+            let id = args.first().and_then(Value::as_str).unwrap_or("");
+            Some(json!(feature_services::ai_agents_undo(id)))
+        }
         "AIUsageService.Assets" => Some(feature_services::ai_usage_assets()),
         "AIUsageService.Usage" => Some(feature_services::ai_usage_usage()),
+        "AIAnalysisService.Analyze" => {
+            let raw = args.first().cloned().unwrap_or(Value::Null);
+            let input: Result<aianalysis::SnapshotInput, _> = serde_json::from_value(raw);
+            match input {
+                Ok(input) => Some(aianalysis::analyze(&aianalysis::snapshot_from_input(input))),
+                Err(error) => Some(json!({"error": error.to_string(), "status": "invalid_response"})),
+            }
+        }
+        // AnalyzeResult：前端传「域 + 该域已有扫描结果 JSON」，后端按域做字段白名单
+        // 与路径脱敏，再生成分析。避免前端手工构造事实导致误传完整路径。
+        "AIAnalysisService.AnalyzeResult" => {
+            let domain = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let payload = args.get(1).cloned().unwrap_or(Value::Null);
+            if domain.is_empty() {
+                return Some(json!({"error": "domain is required", "status": "invalid_response"}));
+            }
+            if !payload.is_object() {
+                return Some(json!({"error": "payload must be a scan result object", "status": "invalid_response"}));
+            }
+            let snapshot = aianalysis::snapshot_from_result(&domain, &payload);
+            Some(aianalysis::analyze(&snapshot))
+        }
+        "AIAnalysisService.Feedback" => {
+            let snapshot_id = args.first().and_then(Value::as_str).unwrap_or("");
+            let domain = args.get(1).and_then(Value::as_str).unwrap_or("cleanup");
+            let useful = args.get(2).and_then(Value::as_bool).unwrap_or(false);
+            let index = args.get(3).and_then(Value::as_u64).unwrap_or(0) as usize;
+            Some(aianalysis::record_feedback(snapshot_id, domain, useful, index))
+        }
+        "AIAnalysisService.FeedbackStats" => Some(aianalysis::feedback_stats()),
+        "AIAnalysisService.AnalyzeCross" => {
+            let raw = args.first().cloned().unwrap_or(Value::Null);
+            let input: Result<aianalysis::CrossInput, _> = serde_json::from_value(raw);
+            match input {
+                Ok(input) => Some(aianalysis::analyze_cross(input)),
+                Err(error) => Some(json!({"error": error.to_string(), "status": "invalid_response"})),
+            }
+        }
         _ => None,
     }
 }
@@ -383,7 +605,11 @@ fn dispatch_platform(call: &str, args: Vec<Value>) -> Option<Value> {
             Some(p.quarantine.prepare(days))
         }
         "QuarantineService.Confirm" => {
-            let plan_id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let plan_id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let ids = args
                 .get(1)
                 .and_then(Value::as_array)
@@ -404,15 +630,27 @@ fn dispatch_platform(call: &str, args: Vec<Value>) -> Option<Value> {
             Some(p.quarantine.restore(id))
         }
         "QuarantineService.Purge" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            let mode = args.get(1).and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mode = args
+                .get(1)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let permanent = args.get(2).and_then(Value::as_bool).unwrap_or(false);
             let force = args.get(3).and_then(Value::as_bool).unwrap_or(false);
             Some(p.quarantine.purge(&id, &mode, permanent, force))
         }
         "PrivacyService.Scan" => Some(p.privacy.scan()),
         "PrivacyService.Prepare" => {
-            let scan_id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let scan_id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let only = args
                 .get(1)
                 .and_then(Value::as_array)
@@ -421,7 +659,11 @@ fn dispatch_platform(call: &str, args: Vec<Value>) -> Option<Value> {
             Some(p.privacy.prepare(&scan_id, only))
         }
         "PrivacyService.Confirm" => {
-            let plan_id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let plan_id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let ids = args
                 .get(1)
                 .and_then(Value::as_array)
@@ -435,30 +677,61 @@ fn dispatch_platform(call: &str, args: Vec<Value>) -> Option<Value> {
         }
         "PrivacyService.Execute" => {
             let c = args.first().cloned().unwrap_or(Value::Null);
-            Some(p.privacy.execute(&c))
+            let result = p.privacy.execute(&c);
+            feature_services::audit_record(
+                "privacy.clean",
+                "privacy-plan",
+                "隐私数据移入隔离区，可撤销",
+                true,
+                &result,
+            );
+            Some(result)
         }
         "PrivacyService.Undo" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(p.privacy.undo(&id))
         }
-        "PrivacyService.CancelScan" => Some(json!(true)),
+        "PrivacyService.CancelScan" => Some(json!(sysmaint::request_cancel("privacy"))),
         "RuleStoreService.StoreStatus" => Some(p.rule_store.store_status()),
         "RuleStoreService.ListInstalledRulePacks" => Some(p.rule_store.list_installed()),
         "RuleStoreService.PreviewRulePack" => {
-            let path = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-            Some(p.rule_store.preview(std::path::Path::new(&path).as_os_str().as_encoded_bytes()))
+            let path = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Some(
+                p.rule_store
+                    .preview(std::path::Path::new(&path).as_os_str().as_encoded_bytes()),
+            )
         }
         "RuleStoreService.InstallLocalRulePack" => {
-            let path = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let path = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(p.rule_store.install_local(&path))
         }
         "RuleStoreService.SetRulePackEnabled" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let enabled = args.get(1).and_then(Value::as_bool).unwrap_or(false);
             Some(p.rule_store.set_enabled(&id, enabled))
         }
         "RuleStoreService.UninstallRulePack" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(p.rule_store.uninstall(&id))
         }
         "UpdateService.Status" => Some(p.update.status()),
@@ -486,5 +759,44 @@ mod tests {
         let json = serde_json::to_value(result).unwrap();
         assert_eq!(json["kind"], "value");
         assert_eq!(json["value"]["echo"], "hi");
+    }
+
+    #[test]
+    fn cancel_scan_does_not_wait_for_the_engine_lock() {
+        // 故意持有 Engine 锁：扫描中取消必须仍能在锁外立即返回。
+        let _guard = engine::engine()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let result = dispatch("TaskService.CancelScan", vec![]);
+        let json = serde_json::to_value(result).unwrap();
+        assert_eq!(json["kind"], "value");
+        assert_eq!(json["value"], true);
+    }
+
+    #[test]
+    fn business_scan_cancel_marks_scan_as_cancelled() {
+        let cases = [
+            ("registry", "RegistryService.CancelScan"),
+            ("contextMenu", "ContextMenuService.CancelScan"),
+            ("optimization", "SystemOptimizationService.CancelScan"),
+            ("privacy", "PrivacyService.CancelScan"),
+        ];
+        let flags = sysmaint::SysmaintFlags::default();
+        for (key, cancel_call) in cases {
+            sysmaint::begin_scan(key);
+            let cancel = serde_json::to_value(dispatch(cancel_call, vec![])).unwrap();
+            assert_eq!(cancel["value"], true, "cancel failed: {cancel_call}");
+            let scan = match key {
+                "registry" => sysmaint::registry_scan(&flags),
+                "contextMenu" => sysmaint::context_menu_scan(&flags),
+                "optimization" => sysmaint::optimization_scan(&flags),
+                "privacy" => platform_services::PrivacyService::new().scan(),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                scan["cancelled"], true,
+                "scan should report cancelled: {key}"
+            );
+        }
     }
 }

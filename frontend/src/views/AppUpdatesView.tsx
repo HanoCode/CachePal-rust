@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleHelp, Download, Loader2, RefreshCw, Search } from "lucide-react";
 import { Events } from "@wailsio/runtime";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { EmptyState } from "@/components/EmptyState";
 import { ToolEmptyState } from "@/components/FileScanIntro";
 import { ToolPageShell, toolIconClass, toolRowClass, toolTabClass } from "@/components/ToolPageShell";
@@ -201,6 +202,28 @@ export function AppUpdatesView() {
       </div>}
       footer={<span className="text-xs text-text-muted">{tt("{n} 个应用有可用更新", { n: counts.update })}</span>}
     >
+      {visible.length > 0 && (
+        <AIAnalysisCard
+          mode="items"
+          domain="update"
+          items={visible.slice(0, 80).map((item) => ({
+            id: item.id,
+            name: appName(item.id),
+            category: item.source || "update",
+            risk: item.state === "update" ? "low" : "informational",
+            selectable: false,
+            note: item.state === "update" ? `${item.current || "?"} → ${item.latest || "?"}` : item.reason || undefined,
+          }))}
+          compact
+          onAdvice={(advice) => {
+            if (advice.action === "run_scan") {
+              void scan();
+            } else if (advice.action === "show_details" || advice.action === "navigate_to") {
+              setFilter("update");
+            }
+          }}
+        />
+      )}
       {visible.map((item) => {
         const isUpdate = item.state === "update";
         return <div key={item.id} className={toolRowClass}>

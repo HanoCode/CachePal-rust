@@ -16,6 +16,7 @@ use cachepal_core::rule::{self, Registry, Risk};
 use cachepal_core::safety::Policy;
 use cachepal_core::scan::{self, CancelToken, ScanOptions};
 use cachepal_core::trash::SystemTrash;
+use cachepal_core::mcp_grant;
 
 /// 服务端最高支持的 MCP 版本；客户端请求较旧版本时按请求回显。
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -66,7 +67,9 @@ fn print_client_config(client: Option<&str>) -> i32 {
         "claude" => block("cachepal"),
         "codex" => block("cachepal"),
         "cursor" => block("cachepal"),
-        _ => json!({"claude": block("cachepal"), "codex": block("cachepal"), "cursor": block("cachepal")}),
+        _ => {
+            json!({"claude": block("cachepal"), "codex": block("cachepal"), "cursor": block("cachepal")})
+        }
     };
     match serde_json::to_string_pretty(&out) {
         Ok(text) => {
@@ -227,7 +230,11 @@ impl<R: BufRead, W: Write> Server<R, W> {
                 "resources/list" => self.write_result(id, json!({"resources": []})),
                 "prompts/list" => self.write_result(id, json!({"prompts": []})),
                 other => {
-                    self.write_error(id, CODE_METHOD_NOT_FOUND, &format!("method not found: {other}"));
+                    self.write_error(
+                        id,
+                        CODE_METHOD_NOT_FOUND,
+                        &format!("method not found: {other}"),
+                    );
                 }
             }
         }
@@ -260,6 +267,10 @@ impl<R: BufRead, W: Write> Server<R, W> {
             "cachepal_history" => self.tool_history(args),
             "cachepal_projects" => self.tool_projects(args),
             "cachepal_attribution" => self.tool_attribution(args),
+            "cachepal_permissions" => Ok(json!(cachepal_core::audit::permission_matrix())),
+            "cachepal_audit" => Ok(
+                json!({"records": cachepal_core::audit::read(&cachepal_core::audit::default_path(&self.home()))}),
+            ),
             other => Err(format!("unknown tool: {other}")),
         }
     }
@@ -270,7 +281,9 @@ impl<R: BufRead, W: Write> Server<R, W> {
 
     fn engine_parts(&self) -> (Registry, Policy) {
         let registry = rule::builtin_registry();
-        let policy = Policy::allow_user_dirs(&self.home(), &registry, false);
+        // MCP 与 GUI 使用同一套默认策略：用户目录（Downloads/Desktop/Documents）
+        // 是红线。放宽用户目录只用于安装包清理这类明确场景，不适用于 agent 通道。
+        let policy = Policy::new(&self.home(), &registry, false);
         (registry, policy)
     }
 
@@ -321,9 +334,7 @@ impl<R: BufRead, W: Write> Server<R, W> {
         let mut items: Vec<&scan::Candidate> = plan
             .candidates
             .iter()
-            .filter(|c| {
-                risks.is_empty() || risks.iter().any(|r| r == risk_name(c.risk))
-            })
+            .filter(|c| risks.is_empty() || risks.iter().any(|r| r == risk_name(c.risk)))
             .collect();
         items.sort_by_key(|c| std::cmp::Reverse(c.size_bytes));
         if goal_gb > 0.0 {
@@ -343,7 +354,11 @@ impl<R: BufRead, W: Write> Server<R, W> {
             .take(limit)
             .map(|c| PlanItem {
                 rule_id: c.rule_id.clone(),
-                paths: c.execution_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+                paths: c
+                    .execution_paths()
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
                 size: c.size_bytes,
             })
             .collect();
@@ -428,7 +443,10 @@ impl<R: BufRead, W: Write> Server<R, W> {
                 rule_ids.len()
             ));
         }
-        let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+        let confirm = args
+            .get("confirm")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let confirm_measure = args
             .get("confirmMeasure")
             .and_then(Value::as_bool)
@@ -467,11 +485,35 @@ impl<R: BufRead, W: Write> Server<R, W> {
             ));
         }
         if confirm {
-            // 删除前必须有 plan token，且 token 必须覆盖全部执行路径。
+            // 两道独立闸门：
+            // 1. 用户授权（GUI 写入的 grant），agent 无法自行获得；
+            // 2. plan token，证明「先计划、再删除」且计划后磁盘状态未变。
+            let home = self.home();
+            let (grant, ok, reason) = mcp_grant::load_grant(&home);
+            if !ok {
+                return Err(reason);
+            }
+            // 检查每个候选是否在授权范围内。
+            let mut total_bytes = 0i64;
+            for c in &picked {
+                total_bytes += c.size_bytes;
+                let risk = match c.risk {
+                    Risk::Protected => "protected",
+                    Risk::Sensitive => "sensitive",
+                    Risk::Regret => "regret",
+                    Risk::Confirm => "confirm",
+                    Risk::Safe => "safe",
+                    Risk::Unknown => "unknown",
+                    Risk::MeasureOnly => "measure_only",
+                };
+                // 逐条校验规则白名单、风险等级与累计体积。
+                mcp_grant::check_allowance(&grant, &c.rule_id, risk, total_bytes)?;
+            }
+            // plan token 闸门：token 必须存在、未过期、覆盖全部执行路径。
             self.clean_gate(&picked, &plan_token, &current)?;
         }
         let home = self.home();
-        let (_registry, policy) = self.engine_parts();
+        let policy = Policy::new(&home, &rule::builtin_registry(), false);
         let options = CleanOptions {
             confirm_measure_only: confirm_measure,
             ..CleanOptions::default()
@@ -485,7 +527,11 @@ impl<R: BufRead, W: Write> Server<R, W> {
             }
         }
         if confirm {
-            self.plans.lock().unwrap_or_else(|e| e.into_inner()).records.remove(&plan_token);
+            self.plans
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .records
+                .remove(&plan_token);
         }
         let _ = home;
         Ok(json!({
@@ -767,6 +813,20 @@ fn tool_defs() -> Vec<Value> {
                 },
             },
         }),
+        json!({
+            "name": "cachepal_permissions",
+            "title": "Read operation permissions",
+            "description": "Read-only declaration of CachePal permission gates. It cannot grant permissions or execute operations.",
+            "annotations": {"readOnlyHint": true, "idempotentHint": true},
+            "inputSchema": {"type": "object", "properties": {}},
+        }),
+        json!({
+            "name": "cachepal_audit",
+            "title": "Read operation audit log",
+            "description": "Read-only operation ledger. Corrupt records are skipped; this tool never clears the ledger.",
+            "annotations": {"readOnlyHint": true, "idempotentHint": true},
+            "inputSchema": {"type": "object", "properties": {}},
+        }),
     ]
 }
 
@@ -825,7 +885,8 @@ mod tests {
 
     #[test]
     fn notifications_get_no_response() {
-        let input = FakeIn("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n".into());
+        let input =
+            FakeIn("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n".into());
         let mut out: Vec<u8> = Vec::new();
         let mut server = Server::new(input, &mut out);
         server.serve();
@@ -833,13 +894,15 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_exposes_eight_tools() {
+    fn tools_list_exposes_all_tools() {
         let defs = tool_defs();
-        assert_eq!(defs.len(), 8);
+        assert_eq!(defs.len(), 10);
         let names: Vec<&str> = defs.iter().filter_map(|d| d["name"].as_str()).collect();
         assert!(names.contains(&"cachepal_scan"));
         assert!(names.contains(&"cachepal_clean"));
         assert!(names.contains(&"cachepal_attribution"));
+        assert!(names.contains(&"cachepal_permissions"));
+        assert!(names.contains(&"cachepal_audit"));
     }
 
     #[test]
@@ -854,9 +917,11 @@ mod tests {
         let text = String::from_utf8_lossy(&out);
         let v: Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(v["result"]["isError"], true);
-        assert!(v["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("ruleIds is required"));
+        assert!(
+            v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("ruleIds is required")
+        );
     }
 }

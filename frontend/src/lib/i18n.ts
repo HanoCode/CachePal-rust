@@ -1026,7 +1026,7 @@ const en: Record<string, string> = {
   "使用 Spotlight，速度快，但可能遗漏尚未索引的文件": "Uses Spotlight — fast, but may miss files that are not indexed",
   "完整扫描": "Full scan",
   "遍历所选位置，结果更完整，耗时更长": "Traverses the selected locations for complete results; takes longer",
-  // 三项扫描模式（对齐 mangodisk 的扫描范围语义）
+  // 三项扫描模式（对齐 CachePal 的扫描范围语义）
   "标准扫描": "Standard scan",
   "检查当前用户目录中的大文件和开发产物": "Checks your user folder for large files and build artifacts",
   "选择磁盘": "Select disks",

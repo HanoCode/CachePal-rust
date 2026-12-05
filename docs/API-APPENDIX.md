@@ -6587,7 +6587,7 @@ mu       sync.Mutex
 executor clean.Executor
 history  []HistoryDTO
 taskRuns map[string][]clean.Result
-// 会话上限 8 个，FIFO 淘汰（mangodisk 同款）。
+// 会话上限 8 个，FIFO 淘汰（CachePal 同款）。
 sessions map[string]*largeFilesSession
 order    []string
 scanMu     sync.Mutex
@@ -7386,7 +7386,7 @@ LargeFilesEnabled bool     `json:"largeFilesEnabled"`
 LargeFileMinMB    int      `json:"largeFileMinMB"`
 LargeFilesRoots   []string `json:"largeFilesRoots"`
 // DuplicateFiles* 驱动重复文件清理（系统维护模块）。默认开；
-// MinKB 单位为 KB（mangodisk 预设 200KB/1MB/10MB/100MB/500MB）。
+// MinKB 单位为 KB（CachePal 预设 200KB/1MB/10MB/100MB/500MB）。
 DuplicateFilesEnabled bool     `json:"duplicateFilesEnabled"`
 DuplicateFileMinKB    int      `json:"duplicateFileMinKB"`
 DuplicateFilesRoots   []string `json:"duplicateFilesRoots"`
@@ -7417,9 +7417,9 @@ AIProvider  string `json:"aiProvider"` // ollama | openai-compatible
 AIEndpoint  string `json:"aiEndpoint"`
 AIModel     string `json:"aiModel"`
 AIAPIKey    string `json:"aiApiKey"`    // 用户提供的 API Key，仅发送到配置的 endpoint
-AIReasoning string `json:"aiReasoning"` // default | disabled（disabled 对齐 mangodisk：发送 thinking/enable_thinking 关闭标志）
+AIReasoning string `json:"aiReasoning"` // default | disabled（disabled 对齐 CachePal：发送 thinking/enable_thinking 关闭标志）
 // AITemperature / AIMaxTokens 为 nil 表示「服务商默认」：请求体不携带该字段
-// （mangodisk transport.rs 同语义：只有显式覆盖才写入 body）。
+// （CachePal transport.rs 同语义：只有显式覆盖才写入 body）。
 AITemperature *float64 `json:"aiTemperature"`
 AIMaxTokens   *int     `json:"aiMaxTokens"`
 AITimeoutMs   int      `json:"aiTimeoutMs"`

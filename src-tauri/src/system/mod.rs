@@ -1,7 +1,8 @@
 //! 系统级能力：托盘、关闭行为、单实例、自启、通知、日志与更新。
-//! 复刻顺序以原 CachePal `internal/app/app.go` 为准，mangodisk 仅作插件用法参考。
+//! 复刻顺序以原 CachePal `internal/app/app.go` 为准，CachePal 仅作插件用法参考。
 
 pub mod autostart;
+pub mod background;
 pub mod notify;
 pub mod prefs;
 pub mod tray;

@@ -3,9 +3,9 @@
 
 pub mod crypto;
 
-pub use crypto::SyncConfig;
-use crypto::ERR_WRONG_PASSPHRASE;
 use crate::sessions::{self, Info};
+use crypto::ERR_WRONG_PASSPHRASE;
+pub use crypto::SyncConfig;
 use serde::{Deserialize, Serialize};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,12 @@ pub const SCHEMA_VERSION: u32 = 1;
 
 /// 拉取可写回的目录前缀（home 相对路径）；与 sessions.Discover 的文件型 agent 一致。
 pub const ALLOWED_PREFIXES: &[&str] = &[
-    ".claude/", ".codex/", ".workbuddy/", ".qoder/", ".workbuddy-ai/", ".codebuddy/",
+    ".claude/",
+    ".codex/",
+    ".workbuddy/",
+    ".qoder/",
+    ".workbuddy-ai/",
+    ".codebuddy/",
 ];
 
 pub const ERR_NOT_CONFIGURED: &str = "session sync is not configured";
@@ -167,16 +172,17 @@ pub fn save_manifest(target: &Path, m: &Manifest) -> Result<(), String> {
     let mut m = m.clone();
     m.updated_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let tmp = manifest_path(target).with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, manifest_path(target)).map_err(|e| e.to_string())
 }
 
 fn hostname() -> String {
     std::env::var("HOSTNAME")
-        .or_else(|_| {
-            std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string())
-        })
+        .or_else(|_| std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()))
         .unwrap_or_else(|_| "unknown".into())
 }
 
@@ -228,7 +234,11 @@ fn pack_session(home: &Path, s: &Info) -> Result<(Vec<u8>, String), String> {
                 });
             }
         } else if p.is_dir() {
-            for entry in walkdir::WalkDir::new(p).follow_links(false).into_iter().flatten() {
+            for entry in walkdir::WalkDir::new(p)
+                .follow_links(false)
+                .into_iter()
+                .flatten()
+            {
                 if !entry.file_type().is_file() {
                     continue;
                 }
@@ -239,7 +249,10 @@ fn pack_session(home: &Path, s: &Info) -> Result<(Vec<u8>, String), String> {
                     .to_string_lossy()
                     .replace('\\', "/");
                 if !allowed_rel(&rel) {
-                    return Err(format!("path outside allowed roots: {}", entry.path().display()));
+                    return Err(format!(
+                        "path outside allowed roots: {}",
+                        entry.path().display()
+                    ));
                 }
                 if seen.insert(rel.clone()) {
                     files.push(FileRec {
@@ -313,17 +326,12 @@ fn restore_session(home: &Path, plain: &[u8], missing_only: bool) -> Result<bool
         .take(1 << 20)
         .read_to_end(&mut meta_bytes)
         .map_err(|e| e.to_string())?;
-    let meta: EntryMeta = serde_json::from_slice(&meta_bytes)
-        .map_err(|e| format!("entry.json: {e}"))?;
+    let meta: EntryMeta =
+        serde_json::from_slice(&meta_bytes).map_err(|e| format!("entry.json: {e}"))?;
     if meta.schema_version != SCHEMA_VERSION {
         return Err(format!("unsupported pack schema {}", meta.schema_version));
     }
-    if missing_only
-        && meta
-            .files
-            .iter()
-            .any(|f| home.join(&f.path).exists())
-    {
+    if missing_only && meta.files.iter().any(|f| home.join(&f.path).exists()) {
         return Ok(false);
     }
     let wanted: std::collections::HashSet<&str> =
@@ -579,7 +587,11 @@ mod tests {
         let res = push(&target, "pw", &home, now).unwrap();
         assert!(res.pushed.len() == 1, "{:?}", res);
         assert!(res.errors.is_empty(), "{:?}", res.errors);
-        assert!(store_dir(&target).join(format!("claude/{SID}.cspack")).exists());
+        assert!(
+            store_dir(&target)
+                .join(format!("claude/{SID}.cspack"))
+                .exists()
+        );
 
         // 第二次推送：未变化跳过。
         let res2 = push(&target, "pw", &home, now).unwrap();
@@ -590,7 +602,11 @@ mod tests {
         let home2 = temp_dir("home2");
         let res3 = pull(&target, "pw", &home2).unwrap();
         assert_eq!(res3.restored.len(), 1, "{:?}", res3);
-        assert!(home2.join(format!(".claude/projects/-home-proj/{SID}.jsonl")).exists());
+        assert!(
+            home2
+                .join(format!(".claude/projects/-home-proj/{SID}.jsonl"))
+                .exists()
+        );
         // 再拉一次：本地已存在，跳过。
         let res4 = pull(&target, "pw", &home2).unwrap();
         assert!(res4.restored.is_empty());

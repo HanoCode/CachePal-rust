@@ -26,7 +26,11 @@ impl Default for Retention {
 }
 
 impl Retention {
-    pub const fn new(max_age_days: i64, max_inactivity_days: i64, max_sessions_per_agent: i64) -> Self {
+    pub const fn new(
+        max_age_days: i64,
+        max_inactivity_days: i64,
+        max_sessions_per_agent: i64,
+    ) -> Self {
         Self {
             max_age_days,
             max_inactivity_days,
@@ -89,7 +93,8 @@ pub fn select(
     now: chrono::DateTime<chrono::Utc>,
 ) -> Vec<Decision> {
     let mut out = Vec::with_capacity(sessions.len());
-    let mut by_agent: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    let mut by_agent: std::collections::HashMap<&str, Vec<usize>> =
+        std::collections::HashMap::new();
     for (i, s) in sessions.iter().enumerate() {
         by_agent.entry(s.agent.as_str()).or_default().push(i);
     }
@@ -103,7 +108,8 @@ pub fn select(
                 .then_with(|| sessions[a].path.cmp(&sessions[b].path))
         });
         let policy = effective_policy(per_agent, _agent, global);
-        if policy.max_sessions_per_agent <= 0 || idxs.len() as i64 <= policy.max_sessions_per_agent {
+        if policy.max_sessions_per_agent <= 0 || idxs.len() as i64 <= policy.max_sessions_per_agent
+        {
             continue;
         }
         let keep = policy.max_sessions_per_agent as usize;
@@ -271,7 +277,11 @@ pub fn select_generic(
             break;
         }
         let root = expand(root);
-        for entry in walkdir::WalkDir::new(&root).follow_links(false).into_iter().flatten() {
+        for entry in walkdir::WalkDir::new(&root)
+            .follow_links(false)
+            .into_iter()
+            .flatten()
+        {
             if out.len() >= limit * 4 {
                 break;
             }
@@ -308,8 +318,8 @@ pub fn select_generic(
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as i64)
                 .unwrap_or(0);
-            let mtime_utc = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(mtime)
-                .unwrap_or(now);
+            let mtime_utc =
+                chrono::DateTime::<chrono::Utc>::from_timestamp_millis(mtime).unwrap_or(now);
             let age_days = (now - mtime_utc).num_days();
             if age_days < p.min_age_days {
                 continue;
@@ -323,6 +333,148 @@ pub fn select_generic(
     }
     out.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
     out.truncate(limit);
+    out
+}
+
+/// 与 Go DefaultRetention 对齐的便捷入口。
+pub fn default_retention() -> Retention {
+    Retention::default()
+}
+
+/// Go `ArchivePath(root, agent, modTime, srcPath)` 的等价实现：
+/// `root/YYYYMM/agent/<basename>.gz`。
+pub fn archive_path(
+    root: &Path,
+    agent: &str,
+    mod_time: chrono::DateTime<chrono::Utc>,
+    src: &Path,
+) -> PathBuf {
+    root.join(mod_time.format("%Y%m").to_string())
+        .join(agent)
+        .join(format!(
+            "{}.gz",
+            src.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "session".into())
+        ))
+}
+
+/// Go `GenericArchivePath(root, srcPath, modTime)` 的等价实现。
+pub fn generic_archive_path(
+    root: &Path,
+    src: &Path,
+    mod_time: chrono::DateTime<chrono::Utc>,
+) -> PathBuf {
+    root.join(mod_time.format("%Y%m").to_string()).join(format!(
+        "{}.gz",
+        src.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into())
+    ))
+}
+
+/// gzip 压缩 src 到 dst，拒绝覆盖已存在归档，原文件不动。
+/// 与 Go `archive.Archive` 一一对应。
+pub fn archive(src: &Path, dst: &Path) -> Result<i64, String> {
+    let meta = std::fs::metadata(src).map_err(|e| format!("stat source: {e}"))?;
+    if meta.is_dir() {
+        return Err(format!(
+            "source {:?} is a directory, not a transcript file",
+            src
+        ));
+    }
+    if std::fs::symlink_metadata(dst).is_ok() {
+        return Err(format!("archive already exists: {}", dst.display()));
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file = std::fs::File::create(dst).map_err(|e| e.to_string())?;
+    let mut enc = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let n = std::io::copy(
+        &mut std::fs::File::open(src).map_err(|e| e.to_string())?,
+        &mut enc,
+    )
+    .map_err(|e| e.to_string())?;
+    enc.finish().map_err(|e| e.to_string())?;
+    Ok(n as i64)
+}
+
+/// 解压回读校验归档完整性（尺寸一致）。
+pub fn verify(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut dec = flate2::read::GzDecoder::new(file);
+    let mut back = Vec::new();
+    std::io::Read::read_to_end(&mut dec, &mut back).map_err(|e| e.to_string())?;
+    if back.is_empty() {
+        return Err("归档内容为空".into());
+    }
+    Ok(())
+}
+
+/// 从规则路径模式发现会话转录。与 Go `archive.Discover` 对齐：
+/// 支持 `~/` 展开、`**` 递归匹配与单段 glob。
+pub fn discover(patterns: &[String], agent: &str, home: &Path) -> Vec<ArchiveSession> {
+    let mut out: Vec<ArchiveSession> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for pat in patterns {
+        let expanded = if let Some(rest) = pat.strip_prefix("~/") {
+            home.join(rest)
+        } else {
+            PathBuf::from(pat)
+        };
+        let text = expanded.to_string_lossy().into_owned();
+        let mut matches: Vec<PathBuf> = Vec::new();
+        if let Some(idx) = text.find("**") {
+            let base = text[..idx].trim_end_matches(std::path::MAIN_SEPARATOR);
+            let rest = text[idx + 2..].trim_start_matches(std::path::MAIN_SEPARATOR);
+            let name_pat = rest
+                .rsplit(std::path::MAIN_SEPARATOR)
+                .next()
+                .unwrap_or(rest);
+            for entry in walkdir::WalkDir::new(base)
+                .follow_links(false)
+                .into_iter()
+                .flatten()
+            {
+                if entry.file_type().is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy();
+                if glob::Pattern::new(name_pat)
+                    .map(|p| p.matches(&name))
+                    .unwrap_or(false)
+                {
+                    matches.push(entry.path().to_path_buf());
+                }
+            }
+        } else if let Ok(paths) = glob::glob(&text) {
+            matches.extend(paths.flatten());
+        }
+        for p in matches {
+            if !seen.insert(p.clone()) {
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(&p) else {
+                continue;
+            };
+            let mod_time = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .and_then(|d| {
+                    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(d.as_millis() as i64)
+                })
+                .unwrap_or_else(chrono::Utc::now);
+            out.push(ArchiveSession {
+                path: p.to_string_lossy().into_owned(),
+                agent: agent.to_string(),
+                created_at: None,
+                mod_time,
+                size: meta.len() as i64,
+            });
+        }
+    }
     out
 }
 
@@ -369,6 +521,29 @@ mod tests {
             mod_time: chrono::Utc::now() - chrono::Duration::days(age_days),
             size: 1024,
         }
+    }
+
+    #[test]
+    fn go_compatible_paths_and_archive_verify_roundtrip() {
+        let root = temp_dir("paths");
+        let now = chrono::Utc::now();
+        let src = root.join("transcript.jsonl");
+        std::fs::write(&src, b"{\"role\":\"user\"}\n").unwrap();
+        let dst = archive_path(&root, "claude", now, &src);
+        assert!(
+            dst.to_string_lossy()
+                .contains(&now.format("%Y%m").to_string())
+        );
+        assert!(dst.to_string_lossy().contains("claude"));
+        assert_eq!(
+            archive(&src, &dst).unwrap(),
+            std::fs::metadata(&src).unwrap().len() as i64
+        );
+        verify(&dst).unwrap();
+        // 幂等：拒绝覆盖已存在归档。
+        assert!(archive(&src, &dst).is_err());
+        let generic = generic_archive_path(&root, &src, now);
+        assert!(generic.to_string_lossy().contains("transcript.jsonl.gz"));
     }
 
     #[test]
@@ -453,7 +628,8 @@ mod tests {
         let root = temp_dir("gen");
         let big = std::fs::File::create(root.join("big-old.bin")).unwrap();
         big.set_len(2 << 20).unwrap();
-        big.set_modified((chrono::Utc::now() - chrono::Duration::days(120)).into()).unwrap();
+        big.set_modified((chrono::Utc::now() - chrono::Duration::days(120)).into())
+            .unwrap();
         drop(big);
         std::fs::create_dir_all(root.join(".hidden")).unwrap();
         std::fs::write(root.join(".hidden/also-old.bin"), vec![0u8; 2 << 20]).unwrap();

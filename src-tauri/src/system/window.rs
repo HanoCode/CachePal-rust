@@ -38,10 +38,22 @@ fn place_panel(window: &WebviewWindow, rect: Option<(f64, f64, f64, f64)>) {
 pub fn show_panel(app: &AppHandle, rect: Option<(f64, f64, f64, f64)>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(window) = app.get_webview_window(TRAY_LABEL) {
-            place_panel(&window, rect);
-            let _ = window.show();
-            let _ = window.set_focus();
+        match app.get_webview_window(TRAY_LABEL) {
+            Some(window) => {
+                log::debug!("Found tray window, showing panel at rect: {:?}", rect);
+                place_panel(&window, rect);
+                if let Err(e) = window.show() {
+                    log::error!("Failed to show tray window: {}", e);
+                } else {
+                    log::debug!("Tray window shown successfully");
+                }
+                if let Err(e) = window.set_focus() {
+                    log::warn!("Failed to set focus on tray window: {}", e);
+                }
+            }
+            None => {
+                log::error!("Tray window not found! Label: {}", TRAY_LABEL);
+            }
         }
     });
 }
@@ -53,14 +65,22 @@ pub fn hide_panel(app: &AppHandle) {
 }
 
 pub fn toggle_panel(app: &AppHandle, rect: Option<(f64, f64, f64, f64)>) {
-    let visible = app
-        .get_webview_window(TRAY_LABEL)
+    log::debug!("toggle_panel called, rect: {:?}", rect);
+    
+    let window = app.get_webview_window(TRAY_LABEL);
+    log::debug!("tray window exists: {}", window.is_some());
+    
+    let visible = window
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
+    log::debug!("tray window visible: {}", visible);
+    
     if visible {
         hide_panel(app);
+        log::info!("tray panel hidden");
     } else {
         show_panel(app, rect);
+        log::info!("tray panel shown");
     }
 }
 

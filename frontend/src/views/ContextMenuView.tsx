@@ -3,6 +3,7 @@ import { FolderOpen, MousePointerClick, RefreshCw, ShieldAlert, Trash2, X } from
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
 import { BreadcrumbBack } from "@/components/BreadcrumbBack";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { AnalysisIntro } from "@/components/FileScanIntro";
 import { EmptyState } from "@/components/EmptyState";
 import { ToolPageShell, toolRowClass, toolTabClass } from "@/components/ToolPageShell";
@@ -172,6 +173,29 @@ export function ContextMenuView() {
         </>}
       >
         {loading && <ScanState title={tt("正在扫描右键菜单")} description={tt("只读检查注册表，不修改任何条目")} rows={6} />}
+        {!loading && visible.length > 0 && (
+          <AIAnalysisCard
+            mode="items"
+            domain="context-menu"
+            items={visible.map((e) => ({
+              id: e.id,
+              name: e.displayName,
+              category: e.scope || "context-menu",
+              risk: e.exeStatus === "missing" ? "elevated" : "confirm",
+              selectable: !e.isSystemProtected,
+              note: e.exeStatus === "missing" ? tt("目标程序已不存在") : undefined,
+            }))}
+            compact
+            onAdvice={(advice) => {
+              if (advice.action === "show_details" || advice.action === "navigate_to") {
+                const entry = entries.find((e) => e.id === advice.target);
+                if (entry) setDetail(entry);
+              } else if (advice.action === "run_scan") {
+                void load();
+              }
+            }}
+          />
+        )}
         {!loading && visible.map((e) => (
           <div key={e.id} className={toolRowClass}>
             <input

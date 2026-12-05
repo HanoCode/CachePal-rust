@@ -48,6 +48,7 @@ import { t } from "@/lib/i18n";
 import { OperationResultDetails } from "@/components/OperationResultDetails";
 import { ToolPageShell } from "@/components/ToolPageShell";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { FileArchiveCard } from "@/components/FileArchiveCard";
 import { Modal } from "@/components/Modal";
 import { Hint } from "@/components/Hint";
@@ -358,6 +359,35 @@ export function HistoryView() {
             <div className="stat-number tabular text-2xl tabular-nums">{formatCount(history.length)}</div>
           </div>
         </div>
+
+        {history.length > 0 && (
+          <div className="mb-4">
+            <AIAnalysisCard
+              mode="items"
+              domain="history"
+              items={history.slice(0, 60).map((r) => ({
+                id: `${r.id}-${r.startedAt}`,
+                name: r.sources.join("、") || t("清理"),
+                category: "clean-history",
+                sizeBytes: r.reclaimedBytes,
+                itemCount: r.deletedCount,
+                risk: r.undoable ? "confirm" : "informational",
+                selectable: false,
+                note: r.failedCount > 0 ? t("{n} 个失败", { n: r.failedCount }) : (r.method === "permanent" ? t("永久删除") : t("回收站可撤销")),
+              }))}
+              compact
+              onAdvice={(advice) => {
+                if (advice.action === "run_scan") {
+                  // 刷新历史：跟随清理任务变化已由 useAppUpdates 驱动，这里显式重载。
+                  reload();
+                } else if (advice.action === "show_details") {
+                  const record = history.find((r) => `${r.id}-${r.startedAt}` === advice.target);
+                  if (record) undoRecord(record);
+                }
+              }}
+            />
+          </div>
+        )}
 
         <FileArchiveCard />
 

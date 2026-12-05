@@ -1,18 +1,61 @@
 // 由 Go internal/core/aiagent 的注册表数据转换生成；保持名称/描述/风险原文。
 // 生成脚本按 catalog.go/aiagent.go 的字面量逐条转换，勿手工编辑数据行。
-use super::{electron_targets, Agent, CatalogEntry, Target};
+use super::{Agent, CatalogEntry, Target, electron_targets};
 use std::collections::HashMap;
 #[allow(clippy::all)]
 pub fn handwritten_agents() -> Vec<Agent> {
     vec![
         {
-            let targets = vec![        Target { id: "projects".into(), name: "会话记录".into(), desc: "各项目的本地会话与转录，删后 CLI 里无法再回看".into(), risk: "sensitive".into(), path: "~/.claude/projects".into(), glob: "".into() },
-        Target { id: "shell-snapshots".into(), name: "终端快照".into(), desc: "会话用的 shell 环境快照，按需重新生成".into(), risk: "safe".into(), path: "~/.claude/shell-snapshots".into(), glob: "".into() },
-        Target { id: "cache".into(), name: "缓存".into(), desc: "界面加载用的缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.claude/cache".into(), glob: "".into() },
-        Target { id: "downloads".into(), name: "下载文件".into(), desc: "会话中下载的文件，删后需重新下载".into(), risk: "confirm".into(), path: "~/.claude/downloads".into(), glob: "".into() },
-        Target { id: "telemetry".into(), name: "遥测数据".into(), desc: "本地缓存的遥测事件，未上报前删除只影响统计".into(), risk: "safe".into(), path: "~/.claude/telemetry".into(), glob: "".into() },
-        Target { id: "backups".into(), name: "配置备份".into(), desc: "配置文件的自动备份，删后不可回滚".into(), risk: "regret".into(), path: "~/.claude/backups".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "projects".into(),
+                    name: "会话记录".into(),
+                    desc: "各项目的本地会话与转录，删后 CLI 里无法再回看".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.claude/projects".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "shell-snapshots".into(),
+                    name: "终端快照".into(),
+                    desc: "会话用的 shell 环境快照，按需重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.claude/shell-snapshots".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "cache".into(),
+                    name: "缓存".into(),
+                    desc: "界面加载用的缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.claude/cache".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "downloads".into(),
+                    name: "下载文件".into(),
+                    desc: "会话中下载的文件，删后需重新下载".into(),
+                    risk: "confirm".into(),
+                    path: "~/.claude/downloads".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "telemetry".into(),
+                    name: "遥测数据".into(),
+                    desc: "本地缓存的遥测事件，未上报前删除只影响统计".into(),
+                    risk: "safe".into(),
+                    path: "~/.claude/telemetry".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "backups".into(),
+                    name: "配置备份".into(),
+                    desc: "配置文件的自动备份，删后不可回滚".into(),
+                    risk: "regret".into(),
+                    path: "~/.claude/backups".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "claude".into(),
                 name: "Claude Code".into(),
@@ -29,13 +72,56 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "sessions".into(), name: "会话记录".into(), desc: "本地会话转录，删后无法再回看历史".into(), risk: "sensitive".into(), path: "~/.codex/sessions".into(), glob: "".into() },
-        Target { id: "computer-use".into(), name: "屏幕操作记录".into(), desc: "computer-use 抓取的屏幕截图，含屏幕内容".into(), risk: "sensitive".into(), path: "~/.codex/computer-use".into(), glob: "".into() },
-        Target { id: "shell-snapshots".into(), name: "终端快照".into(), desc: "会话用的 shell 环境快照，按需重新生成".into(), risk: "safe".into(), path: "~/.codex/shell_snapshots".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志数据库".into(), desc: "运行日志（含 wal/shm），调试时可能需要".into(), risk: "confirm".into(), path: "~/.codex".into(), glob: "logs_*.sqlite*".into() },
-        Target { id: "tmp".into(), name: "临时文件".into(), desc: "运行期临时目录，随时可清".into(), risk: "safe".into(), path: "~/.codex/tmp".into(), glob: "".into() },
-        Target { id: "visualizations".into(), name: "可视化缓存".into(), desc: "渲染缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.codex/visualizations".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "sessions".into(),
+                    name: "会话记录".into(),
+                    desc: "本地会话转录，删后无法再回看历史".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.codex/sessions".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "computer-use".into(),
+                    name: "屏幕操作记录".into(),
+                    desc: "computer-use 抓取的屏幕截图，含屏幕内容".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.codex/computer-use".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "shell-snapshots".into(),
+                    name: "终端快照".into(),
+                    desc: "会话用的 shell 环境快照，按需重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.codex/shell_snapshots".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志数据库".into(),
+                    desc: "运行日志（含 wal/shm），调试时可能需要".into(),
+                    risk: "confirm".into(),
+                    path: "~/.codex".into(),
+                    glob: "logs_*.sqlite*".into(),
+                },
+                Target {
+                    id: "tmp".into(),
+                    name: "临时文件".into(),
+                    desc: "运行期临时目录，随时可清".into(),
+                    risk: "safe".into(),
+                    path: "~/.codex/tmp".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "visualizations".into(),
+                    name: "可视化缓存".into(),
+                    desc: "渲染缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.codex/visualizations".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "codex".into(),
                 name: "Codex CLI".into(),
@@ -52,8 +138,14 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "tmp".into(), name: "会话临时目录".into(), desc: "本地会话数据，删后无法再回看".into(), risk: "sensitive".into(), path: "~/.gemini/tmp".into(), glob: "".into() },
-];
+            let targets = vec![Target {
+                id: "tmp".into(),
+                name: "会话临时目录".into(),
+                desc: "本地会话数据，删后无法再回看".into(),
+                risk: "sensitive".into(),
+                path: "~/.gemini/tmp".into(),
+                glob: "".into(),
+            }];
             Agent {
                 key: "gemini".into(),
                 name: "Gemini CLI".into(),
@@ -70,11 +162,40 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "projects".into(), name: "会话记录".into(), desc: "各项目的本地会话与转录，删后无法再回看".into(), risk: "sensitive".into(), path: "~/.cursor/projects".into(), glob: "".into() },
-        Target { id: "agents".into(), name: "Agent 运行记录".into(), desc: "agent 任务的本地状态与转录，删后无法回看".into(), risk: "sensitive".into(), path: "~/.cursor/agents".into(), glob: "".into() },
-        Target { id: "computer-use".into(), name: "屏幕操作记录".into(), desc: "computer-use 抓取的屏幕内容，含屏幕信息".into(), risk: "sensitive".into(), path: "~/.cursor/computer-use-sidecar".into(), glob: "".into() },
-        Target { id: "ai-tracking".into(), name: "行为遥测".into(), desc: "本地记录的使用遥测，未上报前删除只影响统计".into(), risk: "safe".into(), path: "~/.cursor/ai-tracking".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "projects".into(),
+                    name: "会话记录".into(),
+                    desc: "各项目的本地会话与转录，删后无法再回看".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.cursor/projects".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "agents".into(),
+                    name: "Agent 运行记录".into(),
+                    desc: "agent 任务的本地状态与转录，删后无法回看".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.cursor/agents".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "computer-use".into(),
+                    name: "屏幕操作记录".into(),
+                    desc: "computer-use 抓取的屏幕内容，含屏幕信息".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.cursor/computer-use-sidecar".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "ai-tracking".into(),
+                    name: "行为遥测".into(),
+                    desc: "本地记录的使用遥测，未上报前删除只影响统计".into(),
+                    risk: "safe".into(),
+                    path: "~/.cursor/ai-tracking".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "cursor".into(),
                 name: "Cursor CLI".into(),
@@ -109,8 +230,22 @@ pub fn handwritten_agents() -> Vec<Agent> {
         },
         {
             let mut targets = electron_targets("~/Library/Application Support/Code");
-            targets.push(Target { id: "workspace-storage".into(), name: "工作区状态".into(), desc: "各工作区的扩展与界面状态，删后需逐个重建".into(), risk: "regret".into(), path: "~/Library/Application Support/Code/User/workspaceStorage".into(), glob: "".into() });
-            targets.push(Target { id: "local-history".into(), name: "本地文件历史".into(), desc: "文件修改前的本地快照，删后无法回溯历史版本".into(), risk: "regret".into(), path: "~/Library/Application Support/Code/User/History".into(), glob: "".into() });
+            targets.push(Target {
+                id: "workspace-storage".into(),
+                name: "工作区状态".into(),
+                desc: "各工作区的扩展与界面状态，删后需逐个重建".into(),
+                risk: "regret".into(),
+                path: "~/Library/Application Support/Code/User/workspaceStorage".into(),
+                glob: "".into(),
+            });
+            targets.push(Target {
+                id: "local-history".into(),
+                name: "本地文件历史".into(),
+                desc: "文件修改前的本地快照，删后无法回溯历史版本".into(),
+                risk: "regret".into(),
+                path: "~/Library/Application Support/Code/User/History".into(),
+                glob: "".into(),
+            });
             Agent {
                 key: "vscode".into(),
                 name: "VS Code".into(),
@@ -161,14 +296,64 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "projects".into(), name: "会话记录".into(), desc: "各项目的本地会话与转录，删后无法再回看".into(), risk: "sensitive".into(), path: "~/.qoder/projects".into(), glob: "".into() },
-        Target { id: "memories".into(), name: "记忆库".into(), desc: "agent 记住的长期记忆，删后需重新积累".into(), risk: "sensitive".into(), path: "~/.qoder/memories".into(), glob: "".into() },
-        Target { id: "memory".into(), name: "记忆数据".into(), desc: "agent 运行期的记忆数据，删后需重新积累".into(), risk: "sensitive".into(), path: "~/.qoder/memory".into(), glob: "".into() },
-        Target { id: "file-history".into(), name: "文件改动快照".into(), desc: "改文件前存下的备份，用来撤回修改".into(), risk: "regret".into(), path: "~/.qoder/file-history".into(), glob: "".into() },
-        Target { id: "shell-snapshots".into(), name: "终端快照".into(), desc: "会话用的 shell 环境快照，按需重新生成".into(), risk: "safe".into(), path: "~/.qoder/shell-snapshots".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.qoder/logs".into(), glob: "".into() },
-        Target { id: "tmp".into(), name: "临时文件".into(), desc: "运行期临时目录，随时可清".into(), risk: "safe".into(), path: "~/.qoder/tmp".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "projects".into(),
+                    name: "会话记录".into(),
+                    desc: "各项目的本地会话与转录，删后无法再回看".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.qoder/projects".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "memories".into(),
+                    name: "记忆库".into(),
+                    desc: "agent 记住的长期记忆，删后需重新积累".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.qoder/memories".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "memory".into(),
+                    name: "记忆数据".into(),
+                    desc: "agent 运行期的记忆数据，删后需重新积累".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.qoder/memory".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "file-history".into(),
+                    name: "文件改动快照".into(),
+                    desc: "改文件前存下的备份，用来撤回修改".into(),
+                    risk: "regret".into(),
+                    path: "~/.qoder/file-history".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "shell-snapshots".into(),
+                    name: "终端快照".into(),
+                    desc: "会话用的 shell 环境快照，按需重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.qoder/shell-snapshots".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.qoder/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "tmp".into(),
+                    name: "临时文件".into(),
+                    desc: "运行期临时目录，随时可清".into(),
+                    risk: "safe".into(),
+                    path: "~/.qoder/tmp".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "qoder".into(),
                 name: "Qoder".into(),
@@ -185,13 +370,56 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "projects".into(), name: "会话记录".into(), desc: "各项目的本地会话与转录，删后无法再回看".into(), risk: "sensitive".into(), path: "~/.qoder-cn/projects".into(), glob: "".into() },
-        Target { id: "memories".into(), name: "记忆库".into(), desc: "agent 记住的长期记忆，删后需重新积累".into(), risk: "sensitive".into(), path: "~/.qoder-cn/memories".into(), glob: "".into() },
-        Target { id: "file-history".into(), name: "文件改动快照".into(), desc: "改文件前存下的备份，用来撤回修改".into(), risk: "regret".into(), path: "~/.qoder-cn/file-history".into(), glob: "".into() },
-        Target { id: "shell-snapshots".into(), name: "终端快照".into(), desc: "会话用的 shell 环境快照，按需重新生成".into(), risk: "safe".into(), path: "~/.qoder-cn/shell-snapshots".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.qoder-cn/logs".into(), glob: "".into() },
-        Target { id: "tmp".into(), name: "临时文件".into(), desc: "运行期临时目录，随时可清".into(), risk: "safe".into(), path: "~/.qoder-cn/tmp".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "projects".into(),
+                    name: "会话记录".into(),
+                    desc: "各项目的本地会话与转录，删后无法再回看".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.qoder-cn/projects".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "memories".into(),
+                    name: "记忆库".into(),
+                    desc: "agent 记住的长期记忆，删后需重新积累".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.qoder-cn/memories".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "file-history".into(),
+                    name: "文件改动快照".into(),
+                    desc: "改文件前存下的备份，用来撤回修改".into(),
+                    risk: "regret".into(),
+                    path: "~/.qoder-cn/file-history".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "shell-snapshots".into(),
+                    name: "终端快照".into(),
+                    desc: "会话用的 shell 环境快照，按需重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.qoder-cn/shell-snapshots".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.qoder-cn/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "tmp".into(),
+                    name: "临时文件".into(),
+                    desc: "运行期临时目录，随时可清".into(),
+                    risk: "safe".into(),
+                    path: "~/.qoder-cn/tmp".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "qoder-cn".into(),
                 name: "Qoder (CN)".into(),
@@ -208,15 +436,72 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "sessions".into(), name: "会话记录".into(), desc: "本地会话数据，删后无法再回看历史".into(), risk: "sensitive".into(), path: "~/.workbuddy/sessions".into(), glob: "".into() },
-        Target { id: "file-history".into(), name: "文件改动快照".into(), desc: "改文件前存下的备份，用来撤回修改".into(), risk: "regret".into(), path: "~/.workbuddy/file-history".into(), glob: "".into() },
-        Target { id: "clipboard-images".into(), name: "剪贴板图片".into(), desc: "会话中粘贴的图片缓存，删后需重新粘贴".into(), risk: "confirm".into(), path: "~/.workbuddy/clipboard-images".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.workbuddy/logs".into(), glob: "".into() },
-        Target { id: "cache".into(), name: "缓存".into(), desc: "界面加载用的缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.workbuddy/cache".into(), glob: "".into() },
-        Target { id: "editor-sdk-cache".into(), name: "编辑器缓存".into(), desc: "编辑器静态资源缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.workbuddy/editor-sdk-static-cache".into(), glob: "".into() },
-        Target { id: "diagnostics".into(), name: "诊断数据".into(), desc: "诊断报告，仅用于排查问题".into(), risk: "safe".into(), path: "~/.workbuddy/diagnostics".into(), glob: "".into() },
-        Target { id: "shell-snapshots".into(), name: "终端快照".into(), desc: "会话用的 shell 环境快照，按需重新生成".into(), risk: "safe".into(), path: "~/.workbuddy/shell-snapshots".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "sessions".into(),
+                    name: "会话记录".into(),
+                    desc: "本地会话数据，删后无法再回看历史".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.workbuddy/sessions".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "file-history".into(),
+                    name: "文件改动快照".into(),
+                    desc: "改文件前存下的备份，用来撤回修改".into(),
+                    risk: "regret".into(),
+                    path: "~/.workbuddy/file-history".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "clipboard-images".into(),
+                    name: "剪贴板图片".into(),
+                    desc: "会话中粘贴的图片缓存，删后需重新粘贴".into(),
+                    risk: "confirm".into(),
+                    path: "~/.workbuddy/clipboard-images".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.workbuddy/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "cache".into(),
+                    name: "缓存".into(),
+                    desc: "界面加载用的缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.workbuddy/cache".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "editor-sdk-cache".into(),
+                    name: "编辑器缓存".into(),
+                    desc: "编辑器静态资源缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.workbuddy/editor-sdk-static-cache".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "diagnostics".into(),
+                    name: "诊断数据".into(),
+                    desc: "诊断报告，仅用于排查问题".into(),
+                    risk: "safe".into(),
+                    path: "~/.workbuddy/diagnostics".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "shell-snapshots".into(),
+                    name: "终端快照".into(),
+                    desc: "会话用的 shell 环境快照，按需重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.workbuddy/shell-snapshots".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "workbuddy".into(),
                 name: "WorkBuddy".into(),
@@ -233,11 +518,40 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "sessions".into(), name: "会话记录".into(), desc: "本地会话数据，删后无法再回看历史".into(), risk: "sensitive".into(), path: "~/.workbuddy-ai/sessions".into(), glob: "".into() },
-        Target { id: "file-history".into(), name: "文件改动快照".into(), desc: "改文件前存下的备份，用来撤回修改".into(), risk: "regret".into(), path: "~/.workbuddy-ai/file-history".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.workbuddy-ai/logs".into(), glob: "".into() },
-        Target { id: "cache".into(), name: "缓存".into(), desc: "界面加载用的缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.workbuddy-ai/cache".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "sessions".into(),
+                    name: "会话记录".into(),
+                    desc: "本地会话数据，删后无法再回看历史".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.workbuddy-ai/sessions".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "file-history".into(),
+                    name: "文件改动快照".into(),
+                    desc: "改文件前存下的备份，用来撤回修改".into(),
+                    risk: "regret".into(),
+                    path: "~/.workbuddy-ai/file-history".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.workbuddy-ai/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "cache".into(),
+                    name: "缓存".into(),
+                    desc: "界面加载用的缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.workbuddy-ai/cache".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "workbuddy-ai".into(),
                 name: "WorkBuddy AI".into(),
@@ -254,9 +568,24 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.codebuddy/logs".into(), glob: "".into() },
-        Target { id: "diagnostics".into(), name: "诊断数据".into(), desc: "诊断报告，仅用于排查问题".into(), risk: "safe".into(), path: "~/.codebuddy/diagnostics".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.codebuddy/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "diagnostics".into(),
+                    name: "诊断数据".into(),
+                    desc: "诊断报告，仅用于排查问题".into(),
+                    risk: "safe".into(),
+                    path: "~/.codebuddy/diagnostics".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "codebuddy".into(),
                 name: "CodeBuddy Code".into(),
@@ -290,10 +619,32 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "computer-use".into(), name: "屏幕操作记录".into(), desc: "computer-use 抓取的屏幕内容，含屏幕信息".into(), risk: "sensitive".into(), path: "~/.zcode/computer-use".into(), glob: "".into() },
-        Target { id: "backup".into(), name: "备份".into(), desc: "运行期留存的备份，删后不可回滚".into(), risk: "regret".into(), path: "~/.zcode/backup".into(), glob: "".into() },
-        Target { id: "tmp".into(), name: "临时文件".into(), desc: "运行期临时目录，随时可清".into(), risk: "safe".into(), path: "~/.zcode/tmp".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "computer-use".into(),
+                    name: "屏幕操作记录".into(),
+                    desc: "computer-use 抓取的屏幕内容，含屏幕信息".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.zcode/computer-use".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "backup".into(),
+                    name: "备份".into(),
+                    desc: "运行期留存的备份，删后不可回滚".into(),
+                    risk: "regret".into(),
+                    path: "~/.zcode/backup".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "tmp".into(),
+                    name: "临时文件".into(),
+                    desc: "运行期临时目录，随时可清".into(),
+                    risk: "safe".into(),
+                    path: "~/.zcode/tmp".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "zcode".into(),
                 name: "ZCode".into(),
@@ -310,11 +661,40 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "client-sessions".into(), name: "会话记录".into(), desc: "客户端本地会话，删后无法再回看历史".into(), risk: "sensitive".into(), path: "~/.jcode/client_sessions".into(), glob: "".into() },
-        Target { id: "builds".into(), name: "构建产物".into(), desc: "本地构建缓存，需要时会重新构建".into(), risk: "regret".into(), path: "~/.jcode/builds".into(), glob: "".into() },
-        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.jcode/logs".into(), glob: "".into() },
-        Target { id: "cache".into(), name: "缓存".into(), desc: "运行缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.jcode/cache".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "client-sessions".into(),
+                    name: "会话记录".into(),
+                    desc: "客户端本地会话，删后无法再回看历史".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.jcode/client_sessions".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "builds".into(),
+                    name: "构建产物".into(),
+                    desc: "本地构建缓存，需要时会重新构建".into(),
+                    risk: "regret".into(),
+                    path: "~/.jcode/builds".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "logs".into(),
+                    name: "日志".into(),
+                    desc: "运行日志，仅用于排查问题".into(),
+                    risk: "confirm".into(),
+                    path: "~/.jcode/logs".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "cache".into(),
+                    name: "缓存".into(),
+                    desc: "运行缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.jcode/cache".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "jcode".into(),
                 name: "jcode".into(),
@@ -331,10 +711,32 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "memory".into(), name: "记忆库".into(), desc: "agent 记住的长期记忆，删后需重新积累".into(), risk: "sensitive".into(), path: "~/.minimax/memory".into(), glob: "".into() },
-        Target { id: "run".into(), name: "运行数据".into(), desc: "运行期临时数据，随时可清".into(), risk: "safe".into(), path: "~/.minimax/run".into(), glob: "".into() },
-        Target { id: "cache".into(), name: "缓存".into(), desc: "运行缓存，需要时会重新生成".into(), risk: "safe".into(), path: "~/.minimax/cache".into(), glob: "".into() },
-];
+            let targets = vec![
+                Target {
+                    id: "memory".into(),
+                    name: "记忆库".into(),
+                    desc: "agent 记住的长期记忆，删后需重新积累".into(),
+                    risk: "sensitive".into(),
+                    path: "~/.minimax/memory".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "run".into(),
+                    name: "运行数据".into(),
+                    desc: "运行期临时数据，随时可清".into(),
+                    risk: "safe".into(),
+                    path: "~/.minimax/run".into(),
+                    glob: "".into(),
+                },
+                Target {
+                    id: "cache".into(),
+                    name: "缓存".into(),
+                    desc: "运行缓存，需要时会重新生成".into(),
+                    risk: "safe".into(),
+                    path: "~/.minimax/cache".into(),
+                    glob: "".into(),
+                },
+            ];
             Agent {
                 key: "minimax".into(),
                 name: "MiniMax Code".into(),
@@ -359,7 +761,11 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "opencode".into(),
                 home_path: "~/.config/opencode".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.config/opencode".into(), "~/.opencode".into(), "~/Library/Application Support/ai.opencode.desktop".into()],
+                detect_paths: vec![
+                    "~/.config/opencode".into(),
+                    "~/.opencode".into(),
+                    "~/Library/Application Support/ai.opencode.desktop".into(),
+                ],
                 detect_bins: vec!["opencode".into()],
                 detect_apps: vec![],
                 targets,
@@ -444,7 +850,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.croli".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.croli".into(), "~/Library/Application Support/Croli".into()],
+                detect_paths: vec![
+                    "~/.croli".into(),
+                    "~/Library/Application Support/Croli".into(),
+                ],
                 detect_bins: vec![],
                 detect_apps: vec!["Croli".into()],
                 targets,
@@ -470,7 +879,8 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = electron_targets("~/Library/Application Support/@deepseek-ai/dsh-desktop");
+            let targets =
+                electron_targets("~/Library/Application Support/@deepseek-ai/dsh-desktop");
             Agent {
                 key: "deepseek-harness".into(),
                 name: "DeepSeek Harness".into(),
@@ -495,7 +905,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.t3".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.t3".into(), "~/Library/Application Support/t3code-v2".into()],
+                detect_paths: vec![
+                    "~/.t3".into(),
+                    "~/Library/Application Support/t3code-v2".into(),
+                ],
                 detect_bins: vec!["t3".into()],
                 detect_apps: vec!["T3 Code (Beta)".into(), "T3 Code".into()],
                 targets,
@@ -529,7 +942,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.kiro/crew".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.kiro/crew".into(), "~/Library/Application Support/kirocrew-desktop".into()],
+                detect_paths: vec![
+                    "~/.kiro/crew".into(),
+                    "~/Library/Application Support/kirocrew-desktop".into(),
+                ],
                 detect_bins: vec![],
                 detect_apps: vec!["KiroCrew".into()],
                 targets,
@@ -589,8 +1005,14 @@ pub fn handwritten_agents() -> Vec<Agent> {
             }
         },
         {
-            let targets = vec![        Target { id: "logs".into(), name: "日志".into(), desc: "运行日志，仅用于排查问题".into(), risk: "confirm".into(), path: "~/.copilot/logs".into(), glob: "".into() },
-];
+            let targets = vec![Target {
+                id: "logs".into(),
+                name: "日志".into(),
+                desc: "运行日志，仅用于排查问题".into(),
+                risk: "confirm".into(),
+                path: "~/.copilot/logs".into(),
+                glob: "".into(),
+            }];
             Agent {
                 key: "github-copilot".into(),
                 name: "GitHub Copilot CLI".into(),
@@ -632,7 +1054,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.cline".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.cline".into(), "~/Library/Application Support/Cline".into()],
+                detect_paths: vec![
+                    "~/.cline".into(),
+                    "~/Library/Application Support/Cline".into(),
+                ],
                 detect_bins: vec!["cline".into()],
                 detect_apps: vec!["Cline".into()],
                 targets,
@@ -649,7 +1074,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.roo".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.roo".into(), "~/Library/Application Support/Roo Code".into()],
+                detect_paths: vec![
+                    "~/.roo".into(),
+                    "~/Library/Application Support/Roo Code".into(),
+                ],
                 detect_bins: vec!["roo".into()],
                 detect_apps: vec!["Roo Code".into()],
                 targets,
@@ -666,7 +1094,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.kilo".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.kilo".into(), "~/Library/Application Support/Kilo Code".into()],
+                detect_paths: vec![
+                    "~/.kilo".into(),
+                    "~/Library/Application Support/Kilo Code".into(),
+                ],
                 detect_bins: vec!["kilo".into()],
                 detect_apps: vec!["Kilo Code".into()],
                 targets,
@@ -683,7 +1114,10 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 icon: "".into(),
                 home_path: "~/.augment".into(),
                 detect_env: vec![],
-                detect_paths: vec!["~/.augment".into(), "~/Library/Application Support/Augment".into()],
+                detect_paths: vec![
+                    "~/.augment".into(),
+                    "~/Library/Application Support/Augment".into(),
+                ],
                 detect_bins: vec!["auggie".into()],
                 detect_apps: vec!["Augment".into()],
                 targets,
@@ -708,26 +1142,26 @@ pub fn handwritten_agents() -> Vec<Agent> {
                 catalog_only: false,
             }
         },
-        ]
-        .into_iter()
-        .chain(["Trae", "Trae CN"].into_iter().map(|v| {
-            let base = format!("~/Library/Application Support/{v}");
-            Agent {
-                key: format!("trae-{}", v.to_ascii_lowercase().replace(' ', "-")),
-                name: format!("TRAE ({v})"),
-                desc: "TRAE IDE 本地数据".into(),
-                icon: "trae".into(),
-                home_path: base.clone(),
-                detect_paths: vec![base.clone()],
-                detect_apps: vec![v.to_string()],
-                targets: electron_targets(&base),
-                logo: String::new(),
-                detect_env: Vec::new(),
-                detect_bins: Vec::new(),
-                catalog_only: false,
-            }
-        }))
-        .collect()
+    ]
+    .into_iter()
+    .chain(["Trae", "Trae CN"].into_iter().map(|v| {
+        let base = format!("~/Library/Application Support/{v}");
+        Agent {
+            key: format!("trae-{}", v.to_ascii_lowercase().replace(' ', "-")),
+            name: format!("TRAE ({v})"),
+            desc: "TRAE IDE 本地数据".into(),
+            icon: "trae".into(),
+            home_path: base.clone(),
+            detect_paths: vec![base.clone()],
+            detect_apps: vec![v.to_string()],
+            targets: electron_targets(&base),
+            logo: String::new(),
+            detect_env: Vec::new(),
+            detect_bins: Vec::new(),
+            catalog_only: false,
+        }
+    }))
+    .collect()
 }
 
 pub fn catalog_entries() -> Vec<CatalogEntry> {

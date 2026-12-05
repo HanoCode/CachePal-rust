@@ -8,10 +8,36 @@ use cachepal_core::scan::{self, CancelToken, Plan, Progress, ProgressFn};
 use cachepal_core::trash::{self, Trash};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// 事件：由 Tauri 层注入 emit 回调，把 core 进度转成 typed 事件。
 pub type EmitFn = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// 主扫描取消句柄放在 Engine 锁之外。
+/// 扫描期间 Engine 会被长时间持有；取消命令必须能不拿这把锁直接置位。
+static SCAN_CANCEL: OnceLock<Mutex<CancelToken>> = OnceLock::new();
+
+fn scan_cancel_slot() -> &'static Mutex<CancelToken> {
+    SCAN_CANCEL.get_or_init(|| Mutex::new(CancelToken::new()))
+}
+
+/// 开始新扫描时换发新令牌；旧扫描的 clone 不会误伤新扫描。
+pub fn reset_scan_cancel() -> CancelToken {
+    let token = CancelToken::new();
+    *scan_cancel_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = token.clone();
+    token
+}
+
+/// 供服务分派层在拿 Engine 锁之前调用，保证扫描中也能立即取消。
+pub fn request_scan_cancel() -> bool {
+    scan_cancel_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .cancel();
+    true
+}
 
 #[derive(Debug, Clone, Default)]
 struct Settings {
@@ -26,6 +52,16 @@ struct Settings {
     sysmaint_uninstall_enabled: bool,
     /// 系统维护各模块的开关快照（fail-closed 闸门）。
     sysmaint: crate::sysmaint::SysmaintFlags,
+    /// 会话/文件归档、规则覆盖所需设置（来自 settings.json）。
+    session_archive_enabled: bool,
+    file_archive_enabled: bool,
+    file_archive_min_age_days: i64,
+    allow_builtin_rule_edit: bool,
+    custom_rules_dir: String,
+    session_archive_max_age_days: i64,
+    session_archive_max_inactivity_days: i64,
+    session_archive_max_sessions_per_agent: i64,
+    session_archive_per_agent: std::collections::HashMap<String, i64>,
 }
 
 /// 进程内服务状态。
@@ -69,7 +105,7 @@ impl Engine {
             history: Vec::new(),
             scan_history: Vec::new(),
             ledger: Ledger::load(&ledger_path()),
-            cancel: CancelToken::default(),
+            cancel: reset_scan_cancel(),
             bins: Arc::new(trash::SystemTrash),
             emit: None,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -80,6 +116,11 @@ impl Engine {
 
     pub fn set_emit(&mut self, emit: EmitFn) {
         self.emit = Some(emit);
+    }
+
+    /// 最近一次扫描计划（只读克隆）；尚未扫描过返回 None。
+    pub fn last_plan(&self) -> Option<Plan> {
+        self.last_plan.clone()
     }
 
     /// 设置保存后同步扫描相关参数，使下次 Scan 立即生效（对齐 Go TaskService）。
@@ -122,6 +163,35 @@ impl Engine {
             .and_then(Value::as_bool)
             .unwrap_or(true);
         self.settings.sysmaint = crate::sysmaint::SysmaintFlags::from_settings(value);
+        let get_i64 = |key: &str, d: i64| value.get(key).and_then(Value::as_i64).unwrap_or(d);
+        self.settings.session_archive_enabled = get_bool("sessionArchiveEnabled");
+        self.settings.file_archive_enabled = get_bool("fileArchiveEnabled");
+        self.settings.file_archive_min_age_days = get_i64("fileArchiveMinAgeDays", 90);
+        self.settings.allow_builtin_rule_edit = get_bool("allowBuiltinRuleEdit");
+        self.settings.custom_rules_dir = value
+            .get("customRulesDir")
+            .and_then(Value::as_str)
+            .unwrap_or("~/.cachepal/rules")
+            .to_string();
+        self.settings.session_archive_max_age_days = get_i64("sessionArchiveMaxAgeDays", 30);
+        self.settings.session_archive_max_inactivity_days =
+            get_i64("sessionArchiveMaxInactivityDays", 7);
+        self.settings.session_archive_max_sessions_per_agent =
+            get_i64("sessionArchiveMaxSessionsPerAgent", 10);
+        self.settings.session_archive_per_agent = value
+            .get("sessionArchivePerAgent")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_i64().map(|n| (k.clone(), n)))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+
+    /// 读取当前 settings.json（fail-closed：失败时返回默认空配置）。
+    fn current_settings(&self) -> Value {
+        crate::settings::SettingsService::new().load()
     }
 
     pub fn disk_enabled(&self) -> bool {
@@ -219,8 +289,8 @@ impl Engine {
         }
         // 取消上一次扫描（若还在跑则让其自然退出）。
         self.cancel.cancel();
-        self.cancel = CancelToken::default();
-        let cancel = self.cancel.clone();
+        let cancel = reset_scan_cancel();
+        self.cancel = cancel.clone();
         let emit = self.emit.clone();
         self.scan_progress = (true, 0, 0);
         let progress: Option<Box<ProgressFn>> = emit.map(|e| -> Box<ProgressFn> {
@@ -453,15 +523,16 @@ impl Engine {
 
     /// 主入口：阶段 B 所有方法在这里分派。
     pub fn dispatch(&mut self, call: &str, args: Vec<Value>) -> Option<Value> {
+        // 每次调用前同步设置，保证归档/规则覆盖等开关与 settings.json 一致。
+        let settings = self.current_settings();
+        self.apply_settings(&settings);
         match call {
             "TaskService.Scan" | "TaskService.ScanCustom" | "TaskService.ScanFromProtocol" => {
                 Some(self.do_scan(args))
             }
-            "TaskService.LastScan" => Some(
-                self.last_summary
-                    .clone()
-                    .unwrap_or_else(|| self.do_scan(vec![])),
-            ),
+            // 只读恢复：无缓存时返回 null。此前这里会同步 do_scan()，
+            // 首次启动即全量扫描并长期持有 engine 锁，阻塞 Overview/Disk/Process 等调用。
+            "TaskService.LastScan" => Some(self.last_summary.clone().unwrap_or(Value::Null)),
             "TaskService.ScanProgress" => {
                 let (active, done, total) = self.scan_progress;
                 Some(json!({"active": active, "done": done, "total": total}))
@@ -471,7 +542,18 @@ impl Engine {
                 Some(json!(true))
             }
             "TaskService.Clean" | "TaskService.CleanWith" | "CleanWorkbenchService.Clean" => {
-                Some(self.do_clean(args))
+                let result = self.do_clean(args);
+                crate::feature_services::audit_record(
+                    "clean.safe",
+                    call,
+                    "清理结果进入隔离区；永久删除由独立确认闸门控制",
+                    result
+                        .get("undoable")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    &result,
+                );
+                Some(result)
             }
             "TaskService.Undo" => {
                 let id = args
@@ -506,17 +588,37 @@ impl Engine {
             }
             "StartupService.List" => Some(crate::sysmaint::startup_list(&self.settings.sysmaint)),
             "StartupService.Toggle" => {
-                let label = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+                let label = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let enable = args.get(1).and_then(Value::as_bool).unwrap_or(false);
-                Some(crate::sysmaint::startup_toggle(&self.settings.sysmaint, &label, enable))
+                let result =
+                    crate::sysmaint::startup_toggle(&self.settings.sysmaint, &label, enable);
+                crate::feature_services::audit_record(
+                    "startup.toggle",
+                    &label,
+                    "启动项状态改变，可再次切换恢复",
+                    true,
+                    &result,
+                );
+                Some(result)
             }
             "StartupService.ExplainItem" => {
-                let label = args.first().and_then(Value::as_str).unwrap_or("").to_string();
-                Some(crate::sysmaint::startup_explain_item(&self.settings.sysmaint, &label))
+                let label = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                Some(crate::sysmaint::startup_explain_item(
+                    &self.settings.sysmaint,
+                    &label,
+                ))
             }
-            "StartupService.ExplainOverview" => {
-                Some(crate::sysmaint::startup_explain_overview(&self.settings.sysmaint))
-            }
+            "StartupService.ExplainOverview" => Some(crate::sysmaint::startup_explain_overview(
+                &self.settings.sysmaint,
+            )),
             "ProcessService.List" => {
                 let page = args.first().and_then(Value::as_i64).unwrap_or(1);
                 let page_size = args.get(1).and_then(Value::as_i64).unwrap_or(25);
@@ -531,25 +633,57 @@ impl Engine {
             "ProcessService.Kill" => {
                 let pid = args.first().and_then(Value::as_i64).unwrap_or(0);
                 let force = args.get(1).and_then(Value::as_bool).unwrap_or(false);
-                Some(crate::sysmaint::process_kill(&self.settings.sysmaint, pid, force))
+                let result = crate::sysmaint::process_kill(&self.settings.sysmaint, pid, force);
+                crate::feature_services::audit_record(
+                    "process.terminate",
+                    &pid.to_string(),
+                    "终止进程，不可由 CachePal 恢复",
+                    false,
+                    &result,
+                );
+                Some(result)
             }
-            "UninstallService.List" => Some(crate::sysmaint::uninstall_list(&self.settings.sysmaint)),
+            "UninstallService.List" => {
+                Some(crate::sysmaint::uninstall_list(&self.settings.sysmaint))
+            }
             "SystemOptimizationService.Scan" => {
                 Some(crate::sysmaint::optimization_scan(&self.settings.sysmaint))
             }
             "SystemOptimizationService.Preset" => {
                 let mode = args.first().and_then(Value::as_str).unwrap_or("unchanged");
-                Some(crate::sysmaint::optimization_preset(&self.settings.sysmaint, mode))
+                Some(crate::sysmaint::optimization_preset(
+                    &self.settings.sysmaint,
+                    mode,
+                ))
             }
             "SlimService.List" => Some(crate::sysmaint::slim_list(&self.settings.sysmaint)),
-            "SlimService.AnalyzeWinSxS" => Some(crate::sysmaint::slim_analyze_winsxs()),
-            "SlimService.CancelWinSxSAnalyze" => Some(json!(false)),
+            "SlimService.AnalyzeWinSxS" => {
+                let emit = self.emit.clone();
+                let started = cachepal_core::sysmaint_slim::start_winsxs_analyze(move |result| {
+                    if let Some(emit) = &emit
+                        && let Ok(value) = serde_json::to_value(result)
+                    {
+                        emit("sysmaint:winsxs-ready", value);
+                    }
+                });
+                if started {
+                    Some(json!({"ok": true, "statusText": "analyzing", "sizeBytes": 0}))
+                } else {
+                    Some(crate::sysmaint::cancelled_payload("winsxs"))
+                }
+            }
+            "SlimService.CancelWinSxSAnalyze" => {
+                Some(json!(cachepal_core::sysmaint_slim::cancel_winsxs_analyze()))
+            }
             "RegistryService.Scan" => Some(crate::sysmaint::registry_scan(&self.settings.sysmaint)),
             "RegistryService.Delete" => {
                 let backup_dir = args.first().and_then(Value::as_str).unwrap_or("");
-                Some(crate::sysmaint::registry_delete(&self.settings.sysmaint, backup_dir))
+                Some(crate::sysmaint::registry_delete(
+                    &self.settings.sysmaint,
+                    backup_dir,
+                ))
             }
-            "RegistryService.CancelScan" => Some(json!(false)),
+            "RegistryService.CancelScan" => Some(json!(crate::sysmaint::request_cancel("registry"))),
             "ContextMenuService.Scan" => {
                 Some(crate::sysmaint::context_menu_scan(&self.settings.sysmaint))
             }
@@ -568,18 +702,27 @@ impl Engine {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                Some(crate::sysmaint::context_menu_delete(&self.settings.sysmaint, &reqs))
+                Some(crate::sysmaint::context_menu_delete(
+                    &self.settings.sysmaint,
+                    &reqs,
+                ))
             }
-            "ContextMenuService.OpenBackupDir" => Some(crate::sysmaint::context_menu_open_backup_dir()),
-            "ContextMenuService.CancelScan" => Some(json!(false)),
-            "RefreshService.Actions" => Some(crate::sysmaint::refresh_actions(&self.settings.sysmaint)),
+            "ContextMenuService.OpenBackupDir" => {
+                Some(crate::sysmaint::context_menu_open_backup_dir())
+            }
+            "ContextMenuService.CancelScan" => {
+                Some(json!(crate::sysmaint::request_cancel("contextMenu")))
+            }
+            "RefreshService.Actions" => {
+                Some(crate::sysmaint::refresh_actions(&self.settings.sysmaint))
+            }
             "RefreshService.Run" => {
                 let id = args.first().and_then(Value::as_str).unwrap_or("");
                 Some(crate::sysmaint::refresh_run(&self.settings.sysmaint, id))
             }
-            "RefreshService.DiskHealth" => {
-                Some(crate::sysmaint::refresh_disk_health(&self.settings.sysmaint))
-            }
+            "RefreshService.DiskHealth" => Some(crate::sysmaint::refresh_disk_health(
+                &self.settings.sysmaint,
+            )),
             "TaskService.ListRules" => Some(self.list_rules()),
             "TaskService.ListChildren" => Some(self.list_children(&args)),
             "TaskService.RuleStats" => Some(self.rule_stats()),
@@ -587,22 +730,23 @@ impl Engine {
             "TaskService.GetScanHistory" => Some(json!(self.scan_history)),
             "TaskService.Agents" => Some(self.agents()),
             "TaskService.Overview" => Some(self.overview()),
-            "TaskService.ArchivePreview"
-            | "TaskService.ArchiveSessions"
-            | "TaskService.FileArchive"
-            | "TaskService.FileArchivePreview"
-            | "TaskService.ClearSpaceHistory" => Some(json!(null)),
-            "TaskService.PendingCleans"
-            | "TaskService.SessionSyncPull"
-            | "TaskService.RecoverPending" => Some(json!([])),
-            "TaskService.SessionSyncStatus" => {
-                Some(json!({ "enabled": false, "lastSyncAt": null }))
-            }
-            "TaskService.GetSessionSyncConfig" => Some(json!({ "enabled": false, "endpoint": "" })),
-            "TaskService.SaveSessionSyncConfig" | "TaskService.SessionSyncPush" => {
-                Some(json!(true))
-            }
-            "TaskService.ProcessDiagnostics" => Some(json!({ "zombies": [], "ports": [] })),
+            "TaskService.ArchivePreview" => Some(self.archive_preview()),
+            "TaskService.ArchiveSessions" => Some(self.archive_sessions(&args)),
+            "TaskService.FileArchivePreview" => Some(self.file_archive_preview()),
+            "TaskService.FileArchive" => Some(self.file_archive(&args)),
+            "TaskService.ClearSpaceHistory" => Some(self.clear_space_history()),
+            "TaskService.PendingCleans" => Some(self.pending_cleans()),
+            "TaskService.RecoverPending" => Some(self.recover_pending()),
+            "TaskService.SessionSyncPull" => Some(self.session_sync_pull()),
+            "TaskService.SessionSyncStatus" => Some(self.session_sync_status()),
+            "TaskService.GetSessionSyncConfig" => Some(self.session_sync_config()),
+            "TaskService.SaveSessionSyncConfig" => Some(self.session_sync_save(&args)),
+            "TaskService.SessionSyncPush" => Some(self.session_sync_push()),
+            "TaskService.ProcessDiagnostics" => Some(
+                serde_json::to_value(cachepal_core::procmon::snapshot()).unwrap_or_else(
+                    |_| json!({"zombies": [], "ports": [], "errors": [], "checkedAt": ""}),
+                ),
+            ),
             "TaskService.TerminatePortProcess"
             | "TaskService.RunElevatedGuide"
             | "TaskService.ResidueReinstallGuard" => {
@@ -613,10 +757,17 @@ impl Engine {
                 let paths = args
                     .first()
                     .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    })
                     .unwrap_or_default();
                 let residues = cachepal_core::extras::app_residues(&home().to_string_lossy());
-                Some(json!(cachepal_core::extras::reinstall_guard(&paths, &residues)))
+                Some(json!(cachepal_core::extras::reinstall_guard(
+                    &paths, &residues
+                )))
             }
             "TaskService.ListResidues" => {
                 let enabled = self.settings.app_residue_enabled;
@@ -624,16 +775,19 @@ impl Engine {
                     return Some(json!([]));
                 }
                 let items = cachepal_core::extras::app_residues(&home().to_string_lossy());
-                Some(json!(items
-                    .iter()
-                    .map(|r| json!({
-                        "path": r.path, "bundle": r.bundle, "bundleId": r.bundle_id,
-                        "risk": r.risk, "selectable": false
-                    }))
-                    .collect::<Vec<_>>()))
+                Some(json!(
+                    items
+                        .iter()
+                        .map(|r| json!({
+                            "path": r.path, "bundle": r.bundle, "bundleId": r.bundle_id,
+                            "risk": r.risk, "selectable": false
+                        }))
+                        .collect::<Vec<_>>()
+                ))
             }
-            "TaskService.CreateCustomRule" | "TaskService.SaveBuiltinRuleEdit" => Some(json!(true)),
-            "TaskService.ResetBuiltinRuleEdit" => Some(json!(true)),
+            "TaskService.CreateCustomRule" => Some(json!(self.create_custom_rule(&args))),
+            "TaskService.SaveBuiltinRuleEdit" => Some(json!(self.save_builtin_rule_edit(&args))),
+            "TaskService.ResetBuiltinRuleEdit" => Some(json!(self.reset_builtin_rule_edit(&args))),
             "TaskService.ScanTrend" => Some(self.scan_trend()),
             "RuleStoreService.StoreStatus" => Some(json!({
                 "url": "https://rules.cachepal.app/index.json",
@@ -647,7 +801,8 @@ impl Engine {
             | "RuleStoreService.RefreshRemotePacks"
             | "RuleStoreService.ListInstalledRulePacks" => Some(self.rule_packs()),
             "RuleStoreService.PreviewRulePack" => Some(json!({ "rules": [], "valid": true })),
-            "RuleStoreService.ChooseRulePackFile" => Some(json!(null)),
+            // 文件对话框由前端 Tauri dialog 插件处理（对齐 Go 的 Wails Dialog）。
+            "RuleStoreService.ChooseRulePackFile" => Some(json!("")),
             "RuleStoreService.DownloadAndInstallRulePack"
             | "RuleStoreService.InstallLocalRulePack"
             | "RuleStoreService.SetRulePackEnabled" => Some(json!(true)),
@@ -811,24 +966,52 @@ impl Engine {
             .unwrap_or(0);
         let disk = self.disk_dto(reclaimable);
         let volumes = volumes();
+        // 硬件/设备指标来自 core/sysstatus 真实采集；对齐 Go 的
+        // platformHardware() / platformDeviceStatus()，取不到时如实标不可用，
+        // 不用示例值伪造。
+        let hw = cachepal_core::sysstatus::read_machine_info();
+        let sample = cachepal_core::sysstatus::read_sample();
+        let cpu = sample.cpu;
+        let mem = sample.memory;
+        let machine = sample.machine;
+        let known = |v: f64| v >= 0.0;
+        let has_mem = mem.total > 0;
+        let mem_percent = if has_mem {
+            (mem.used as f64 / mem.total as f64) * 100.0
+        } else {
+            0.0
+        };
+        let has_cpu = cpu.usage >= 0.0;
+        let gpu = machine.as_ref().map(|m| m.gpu).unwrap_or(-1.0);
+        let chip_temp = machine.as_ref().map(|m| m.chip_temp).unwrap_or(-1.0);
+        let net_up = machine.as_ref().map(|m| m.net_up).unwrap_or(-1.0);
+        let net_down = machine.as_ref().map(|m| m.net_down).unwrap_or(-1.0);
+        let disk_read = machine.as_ref().map(|m| m.disk_read).unwrap_or(-1.0);
+        let disk_write = machine.as_ref().map(|m| m.disk_write).unwrap_or(-1.0);
         json!({
             "device": {
-                "cpuPercent": 0, "memoryPercent": 0, "gpuPercent": 0,
-                "networkUploadBps": 0, "networkDownloadBps": 0,
-                "diskReadBps": 0, "diskWriteBps": 0,
-                "cpuAvailable": false, "memoryAvailable": false, "gpuAvailable": false,
-                "temperatureAvailable": false, "networkAvailable": false, "diskIOAvailable": false,
+                "cpuPercent": if has_cpu { cpu.usage } else { 0.0 },
+                "memoryPercent": mem_percent,
+                "gpuPercent": known(gpu).then_some(gpu),
+                "cpuTemperatureC": known(chip_temp).then_some(chip_temp),
+                "networkUploadBps": if known(net_up) { net_up } else { 0.0 },
+                "networkDownloadBps": if known(net_down) { net_down } else { 0.0 },
+                "diskReadBps": if known(disk_read) { disk_read } else { 0.0 },
+                "diskWriteBps": if known(disk_write) { disk_write } else { 0.0 },
+                "cpuAvailable": has_cpu, "memoryAvailable": has_mem, "gpuAvailable": known(gpu),
+                "temperatureAvailable": known(chip_temp), "networkAvailable": known(net_up) || known(net_down),
+                "diskIOAvailable": known(disk_read) || known(disk_write),
             },
             "hardware": {
-                "deviceName": hostname(),
-                "cpuName": std::env::consts::ARCH,
-                "coreCount": std::thread::available_parallelism().map(|n| n.get() as i64).unwrap_or(0),
-                "threadCount": 0,
-                "memoryBytes": 0,
-                "gpuName": "",
-                "osName": std::env::consts::OS,
-                "osVersion": "",
-                "arch": std::env::consts::ARCH,
+                "deviceName": if hw.model.is_empty() { hw.name } else { hw.model },
+                "cpuName": hw.cpu,
+                "coreCount": hw.cpu_cores,
+                "threadCount": hw.cpu_threads,
+                "memoryBytes": hw.memory as i64,
+                "gpuName": hw.gpu_name,
+                "osName": hw.os,
+                "osVersion": hw.os_version,
+                "arch": hw.arch,
             },
             "cleanup": {
                 "reclaimableBytes": reclaimable,
@@ -849,8 +1032,6 @@ impl Engine {
         json!(self.scan_history)
     }
 
-
-
     fn rule_packs(&self) -> Value {
         // 规则包元数据来自内置 registry：每个 TOML 视作一个包。
         let packs: Vec<Value> = vec![json!({
@@ -866,6 +1047,764 @@ impl Engine {
             "updateAvailable": false,
         })];
         json!(packs)
+    }
+
+    // -----------------------------------------------------------------------
+    // 归档（对齐 Go services/session_archive.go + file_archive.go）
+    // -----------------------------------------------------------------------
+
+    fn archive_retention(
+        &self,
+    ) -> (
+        cachepal_core::archive::Retention,
+        cachepal_core::archive::PerAgent,
+    ) {
+        use cachepal_core::archive::{self, Retention};
+        let g = Retention::new(
+            self.settings.session_archive_max_age_days,
+            self.settings.session_archive_max_inactivity_days,
+            self.settings.session_archive_max_sessions_per_agent,
+        );
+        let g =
+            if g.max_age_days <= 0 && g.max_inactivity_days <= 0 && g.max_sessions_per_agent <= 0 {
+                archive::default_retention()
+            } else {
+                g
+            };
+        let pa: cachepal_core::archive::PerAgent =
+            if self.settings.session_archive_per_agent.is_empty() {
+                archive::default_per_agent()
+            } else {
+                self.settings
+                    .session_archive_per_agent
+                    .iter()
+                    .map(|(agent, days)| {
+                        (
+                            agent.clone(),
+                            Retention::new(*days, g.max_inactivity_days, g.max_sessions_per_agent),
+                        )
+                    })
+                    .collect()
+            };
+        (g, pa)
+    }
+
+    fn archive_cold_root() -> PathBuf {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("~"))
+            .join(".cachepal/histories_archived")
+    }
+
+    fn file_archive_cold_root() -> PathBuf {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("~"))
+            .join(".cachepal/files_archived")
+    }
+
+    fn file_archive_roots() -> Vec<String> {
+        let home = home();
+        ["Desktop", "Documents", "Downloads"]
+            .iter()
+            .map(|n| home.join(n))
+            .filter(|p| p.is_dir())
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn file_archive_deny() -> Vec<String> {
+        vec![
+            "~/.cachepal/files_archived".into(),
+            "~/.cachepal/histories_archived".into(),
+            "~/.cachepal/quarantine".into(),
+        ]
+    }
+
+    fn archive_preview(&self) -> Value {
+        use cachepal_core::archive;
+        let (g, pa) = self.archive_retention();
+        let per_agent: std::collections::BTreeMap<String, i64> = pa
+            .iter()
+            .map(|(k, v)| (k.clone(), v.max_age_days))
+            .collect();
+        let mut decisions = Vec::new();
+        let mut archived_cnt = 0i64;
+        // 与 Go 一致：遍历所有 kind=session 的内置规则（排除环境快照）。
+        for r in &self.registry.rules {
+            if r.kind != cachepal_core::rule::Kind::Session || r.id == "agent-claude-session-env" {
+                continue;
+            }
+            let sessions = archive::discover(&r.paths, &r.vendor, &home());
+            for d in archive::select(&sessions, g, &pa, chrono::Utc::now()) {
+                if d.archive {
+                    archived_cnt += 1;
+                }
+                decisions.push(json!({
+                    "path": d.session.path,
+                    "agent": d.session.agent,
+                    "sizeBytes": d.session.size,
+                    "modTime": d.session.mod_time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    "archive": d.archive,
+                    "reason": d.reason,
+                }));
+            }
+        }
+        json!({
+            "enabled": self.settings.session_archive_enabled,
+            "coldRoot": Self::archive_cold_root().to_string_lossy(),
+            "retention": g,
+            "perAgent": per_agent,
+            "decisions": decisions,
+            "archivedCount": archived_cnt,
+        })
+    }
+
+    fn archive_sessions(&self, args: &[Value]) -> Value {
+        use cachepal_core::archive;
+        let paths: Vec<String> = args
+            .first()
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut res = json!({"archived": [], "skipped": [], "errors": []});
+        if !self.settings.session_archive_enabled {
+            res["errors"] = json!(["session archive is disabled in settings"]);
+            return res;
+        }
+        let root = Self::archive_cold_root();
+        let (g, pa) = self.archive_retention();
+        for p in paths {
+            let agent = if std::path::Path::new(&p)
+                .components()
+                .any(|c| c.as_os_str() == ".claude")
+            {
+                "claude"
+            } else if std::path::Path::new(&p)
+                .components()
+                .any(|c| c.as_os_str() == ".codex")
+            {
+                "codex"
+            } else {
+                "unknown"
+            };
+            let Ok(meta) = std::fs::metadata(&p) else {
+                res["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p}: stat failed")));
+                continue;
+            };
+            let mod_time = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|d| {
+                    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(d.as_millis() as i64)
+                })
+                .unwrap_or_else(chrono::Utc::now);
+            let sess = archive::ArchiveSession {
+                path: p.clone(),
+                agent: agent.into(),
+                created_at: None,
+                mod_time,
+                size: meta.len() as i64,
+            };
+            let dec = archive::select(std::slice::from_ref(&sess), g, &pa, chrono::Utc::now());
+            if !dec.first().map(|d| d.archive).unwrap_or(false) {
+                let reason = dec
+                    .first()
+                    .map(|d| d.reason.clone())
+                    .unwrap_or_else(|| "not eligible".into());
+                res["skipped"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} ({reason})")));
+                continue;
+            }
+            let dst = archive::archive_path(&root, agent, mod_time, std::path::Path::new(&p));
+            if dst.exists() {
+                res["skipped"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} (already archived)")));
+                continue;
+            }
+            match archive::archive(std::path::Path::new(&p), &dst) {
+                Ok(_) => match archive::verify(&dst) {
+                    Ok(_) => res["archived"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!(dst.to_string_lossy())),
+                    Err(e) => res["errors"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!(format!("{}: verify failed: {e}", dst.display()))),
+                },
+                Err(e) => res["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p}: {e}"))),
+            }
+        }
+        res
+    }
+
+    fn file_archive_policy(&self) -> cachepal_core::archive::GenericPolicy {
+        let p = cachepal_core::archive::GenericPolicy::default();
+        if self.settings.file_archive_min_age_days > 0 {
+            cachepal_core::archive::GenericPolicy::new(
+                self.settings.file_archive_min_age_days,
+                p.min_mb,
+                p.max_mb,
+            )
+        } else {
+            p
+        }
+    }
+
+    fn file_archive_candidates(&self) -> Vec<cachepal_core::archive::GenericFile> {
+        let p = self.file_archive_policy();
+        cachepal_core::archive::select_generic(
+            &Self::file_archive_roots(),
+            &Self::file_archive_deny(),
+            p,
+            chrono::Utc::now(),
+            50,
+        )
+    }
+
+    fn file_archive_preview(&self) -> Value {
+        let p = self.file_archive_policy();
+        let files: Vec<Value> = self
+            .file_archive_candidates()
+            .iter()
+            .map(|f| {
+                json!({
+                    "path": f.path,
+                    "name": std::path::Path::new(&f.path).file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+                    "sizeBytes": f.size,
+                    "modTime": f.mod_time,
+                })
+            })
+            .collect();
+        json!({
+            "enabled": self.settings.file_archive_enabled,
+            "coldRoot": Self::file_archive_cold_root().to_string_lossy(),
+            "minAgeDays": p.min_age_days,
+            "files": files,
+            "note": "归档只压缩生成副本，原文件仍保留；归档目录受保护，不会被扫描清理。",
+        })
+    }
+
+    fn file_archive(&self, args: &[Value]) -> Value {
+        use cachepal_core::archive;
+        let paths: Vec<String> = args
+            .first()
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut res = json!({"archived": [], "skipped": [], "errors": []});
+        if !self.settings.file_archive_enabled {
+            res["errors"] = json!(["file archive is disabled in settings"]);
+            return res;
+        }
+        let root = Self::file_archive_cold_root();
+        let allowed: std::collections::HashSet<String> = self
+            .file_archive_candidates()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        for p in paths {
+            if !allowed.contains(&p) {
+                res["skipped"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} (not eligible)")));
+                continue;
+            }
+            let path = std::path::Path::new(&p);
+            let Ok(meta) = std::fs::metadata(path) else {
+                res["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} (stat failed or is a directory)")));
+                continue;
+            };
+            if meta.is_dir() {
+                res["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} (stat failed or is a directory)")));
+                continue;
+            }
+            let mod_time = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|d| {
+                    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(d.as_millis() as i64)
+                })
+                .unwrap_or_else(chrono::Utc::now);
+            let dst = archive::generic_archive_path(&root, path, mod_time);
+            if dst.exists() {
+                res["skipped"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p} (already archived)")));
+                continue;
+            }
+            match archive::archive(path, &dst) {
+                Ok(_) => match archive::verify(&dst) {
+                    Ok(_) => res["archived"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!(dst.to_string_lossy())),
+                    Err(e) => res["errors"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!(format!("{}: verify failed: {e}", dst.display()))),
+                },
+                Err(e) => res["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{p}: {e}"))),
+            }
+        }
+        res
+    }
+
+    fn clear_space_history(&mut self) -> Value {
+        self.history.clear();
+        self.scan_history.clear();
+        // 持久化文件：与 Go 一致清空 clean-history.json（0600 原子写）。
+        let path = dirs::config_dir()
+            .unwrap_or_else(home)
+            .join("app.cachepal.desktop")
+            .join("clean-history.json");
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&path, "[]") {
+            log::warn!("clear_space_history_failed error={e}");
+        }
+        // 其它模块的历史通过各自清空入口处理（无副作用失败只记日志）。
+        let _ = crate::fileanalysis::dispatch("LargeFilesService.ClearHistory", vec![]);
+        let _ = crate::fileanalysis::dispatch("DuplicatesService.ClearHistory", vec![]);
+        let _ = crate::disk::dispatch("DiskAnalysisService.ClearHistory", vec![]);
+        let _ = crate::uninstall_services::uninstall_service().clear_history();
+        json!(null)
+    }
+
+    // -----------------------------------------------------------------------
+    // 崩溃恢复台账（对齐 Go services/clean_journal.go）
+    // -----------------------------------------------------------------------
+
+    fn journal_dir() -> PathBuf {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("~"))
+            .join(".cachepal/journals")
+    }
+
+    fn pending_journals(&self) -> Vec<cachepal_core::clean::Journal> {
+        let dir = Self::journal_dir();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return vec![];
+        };
+        let mut out: Vec<_> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_file() || p.extension().and_then(|x| x.to_str()) != Some("json") {
+                    return None;
+                }
+                let j = cachepal_core::clean::load_journal(&p)?;
+                if j.status != cachepal_core::clean::JournalStatus::Running {
+                    return None;
+                }
+                Some(j)
+            })
+            .collect();
+        out.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+        out
+    }
+
+    fn pending_cleans(&self) -> Value {
+        let list: Vec<Value> = self
+            .pending_journals()
+            .iter()
+            .map(|j| {
+                json!({
+                    "taskId": j.task_id,
+                    "startedAt": j.started_at,
+                    "movedCount": j.moved_entries().count(),
+                    "uncertainCount": j.entries.iter().filter(|e| e.moved.is_empty() && !e.paths.is_empty()).count(),
+                    "totalCount": j.entries.len(),
+                })
+            })
+            .collect();
+        json!(list)
+    }
+
+    fn recover_pending(&mut self) -> Value {
+        use cachepal_core::clean;
+        let mut rep = json!({"restored": 0, "missing": 0, "failed": 0, "uncertainCount": 0});
+        for j in self.pending_journals() {
+            rep["uncertainCount"] = json!(
+                rep["uncertainCount"].as_i64().unwrap_or(0)
+                    + j.entries
+                        .iter()
+                        .filter(|e| e.moved.is_empty() && !e.paths.is_empty())
+                        .count() as i64
+            );
+            let moved: Vec<_> = j.moved_entries().cloned().collect();
+            if !moved.is_empty() {
+                let results = vec![clean::CleanOutcome {
+                    rule_id: j.task_id.clone(),
+                    action: clean::Action::Delete,
+                    dry_run: false,
+                    paths: vec![],
+                    freed_bytes: 0,
+                    moved,
+                    skipped: vec![],
+                }];
+                let skips = clean::undo(&results, self.bins.as_ref());
+                rep["restored"] = json!(
+                    rep["restored"].as_i64().unwrap_or(0) + (results.len() - skips.len()) as i64
+                );
+                rep["failed"] = json!(rep["failed"].as_i64().unwrap_or(0) + skips.len() as i64);
+                if !skips.is_empty() {
+                    continue;
+                }
+            }
+            let path = Self::journal_dir().join(format!("{}.json", j.task_id));
+            if let Err(e) = clean::discard_journal(&path) {
+                log::warn!("recover_pending_discard_failed error={e}");
+            }
+        }
+        rep
+    }
+
+    // -----------------------------------------------------------------------
+    // 会话跨端同步（对齐 Go services/session_sync.go）
+    // -----------------------------------------------------------------------
+
+    fn session_sync_config(&self) -> Value {
+        match cachepal_core::sessionsync::load_config() {
+            Ok(c) => json!({
+                "configured": true, "target": c.target, "passphraseSet": !c.passphrase.is_empty(),
+            }),
+            Err(_) => json!({"configured": false, "target": "", "passphraseSet": false}),
+        }
+    }
+
+    fn session_sync_status(&self) -> Value {
+        use cachepal_core::sessionsync;
+        let local = sessionsync::read_local_summary(&home());
+        let mut base = self.session_sync_config();
+        base["local"] = serde_json::to_value(&local).unwrap_or(json!({}));
+        base["remote"] = json!({});
+        if let Ok(c) = sessionsync::load_config() {
+            base["remote"] = serde_json::to_value(sessionsync::read_remote_summary(
+                std::path::Path::new(&c.target),
+            ))
+            .unwrap_or(json!({}));
+            base["configured"] = json!(true);
+            base["target"] = json!(c.target);
+            base["passphraseSet"] = json!(true);
+        }
+        base
+    }
+
+    fn session_sync_save(&self, args: &[Value]) -> Value {
+        let target = args
+            .first()
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let passphrase = args
+            .get(1)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let old = cachepal_core::sessionsync::load_config().ok();
+        let pass = if passphrase.is_empty() {
+            match old.as_ref().filter(|c| !c.passphrase.is_empty()) {
+                Some(c) => c.passphrase.clone(),
+                None => return json!("passphrase is required on first setup"),
+            }
+        } else {
+            passphrase
+        };
+        match cachepal_core::sessionsync::save_config(&cachepal_core::sessionsync::SyncConfig {
+            schema_version: cachepal_core::sessionsync::SCHEMA_VERSION,
+            target,
+            passphrase: pass,
+        }) {
+            Ok(()) => json!(null),
+            Err(e) => json!(e),
+        }
+    }
+
+    fn session_sync_push(&self) -> Value {
+        let c = match cachepal_core::sessionsync::load_config() {
+            Ok(c) => c,
+            Err(e) => return json!({"pushed": [], "skipped": [], "conflicts": [], "errors": [e]}),
+        };
+        match cachepal_core::sessionsync::push(
+            std::path::Path::new(&c.target),
+            &c.passphrase,
+            &home(),
+            chrono::Utc::now(),
+        ) {
+            Ok(r) => serde_json::to_value(r).unwrap_or_default(),
+            Err(e) => json!({"pushed": [], "skipped": [], "conflicts": [], "errors": [e]}),
+        }
+    }
+
+    fn session_sync_pull(&self) -> Value {
+        let c = match cachepal_core::sessionsync::load_config() {
+            Ok(c) => c,
+            Err(e) => return json!({"restored": [], "skipped": [], "errors": [e]}),
+        };
+        match cachepal_core::sessionsync::pull(
+            std::path::Path::new(&c.target),
+            &c.passphrase,
+            &home(),
+        ) {
+            Ok(r) => serde_json::to_value(r).unwrap_or_default(),
+            Err(e) => json!({"restored": [], "skipped": [], "errors": [e]}),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 规则覆盖（对齐 Go services/rule_overrides.go）
+    // -----------------------------------------------------------------------
+
+    fn expand_rule_dir(dir: &str) -> PathBuf {
+        if dir == "~" {
+            home()
+        } else if let Some(rest) = dir.strip_prefix("~/") {
+            home().join(rest)
+        } else {
+            PathBuf::from(dir)
+        }
+    }
+
+    fn override_path(dir: &str, id: &str) -> Option<PathBuf> {
+        use sha2::{Digest, Sha256};
+        let dir = Self::expand_rule_dir(dir.trim());
+        if dir.as_os_str().is_empty() || id.trim().is_empty() {
+            return None;
+        }
+        let mut h = Sha256::digest(id.as_bytes());
+        let hex: String = h.iter_mut().take(6).map(|b| format!("{b:02x}")).collect();
+        Some(dir.join(format!("override-{hex}.toml")))
+    }
+
+    fn save_builtin_rule_edit(&self, args: &[Value]) -> Value {
+        if !self.settings.allow_builtin_rule_edit {
+            return json!("请先在设置中开启「允许修改内置规则」");
+        }
+        let input = args.first().cloned().unwrap_or(json!({}));
+        let id = input
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let Some(original) = cachepal_core::rule::builtin_registry()
+            .rules
+            .into_iter()
+            .find(|r| r.id == id)
+        else {
+            return json!("只能修改内置规则");
+        };
+        let name = input
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let category = input
+            .get("category")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let risk = input
+            .get("risk")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if name.is_empty() || category.is_empty() {
+            return json!("规则名称或分类不能为空");
+        }
+        let Ok(parsed_risk) = serde_json::from_value::<cachepal_core::rule::Risk>(json!(risk))
+        else {
+            return json!("风险等级无效");
+        };
+        let mut updated = original;
+        updated.name = name;
+        updated.impact = input
+            .get("impact")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        updated.category = category;
+        updated.risk = parsed_risk;
+        updated.paths = input
+            .get("paths")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(path) = Self::override_path(&self.settings.custom_rules_dir, &id) else {
+            return json!("自定义规则目录为空");
+        };
+        let doc = json!({"version": 1, "rules": [updated]});
+        let text = toml::to_string_pretty(&doc).unwrap_or_default();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension("toml.tmp");
+        if let Err(e) = std::fs::write(&tmp, &text) {
+            return json!(e.to_string());
+        }
+        match std::fs::rename(&tmp, &path) {
+            Ok(()) => json!(""),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                json!(e.to_string())
+            }
+        }
+    }
+
+    fn reset_builtin_rule_edit(&self, args: &[Value]) -> Value {
+        let id = args.first().and_then(Value::as_str).unwrap_or("");
+        let Some(path) = Self::override_path(&self.settings.custom_rules_dir, id) else {
+            return json!("");
+        };
+        match std::fs::remove_file(&path) {
+            Ok(()) => json!(""),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!(""),
+            Err(e) => json!(e.to_string()),
+        }
+    }
+
+    fn create_custom_rule(&self, args: &[Value]) -> Value {
+        let input = args.first().cloned().unwrap_or(json!({}));
+        let dir = Self::expand_rule_dir(&self.settings.custom_rules_dir);
+        if dir.as_os_str().is_empty() {
+            return json!("自定义规则目录为空");
+        }
+        let name = input
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let category = input
+            .get("category")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let risk = input
+            .get("risk")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mode = input
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if name.is_empty() || category.is_empty() {
+            return json!("规则名称或分类不能为空");
+        }
+        let Ok(parsed_risk) = serde_json::from_value::<cachepal_core::rule::Risk>(json!(risk))
+        else {
+            return json!("风险等级无效");
+        };
+        if !matches!(mode.as_str(), "contents" | "whole" | "glob") {
+            return json!("清理方式无效");
+        }
+        let paths: Vec<String> = input
+            .get("paths")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if paths.is_empty() {
+            return json!("请至少填写一条路径");
+        }
+        let id = format!(
+            "custom-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        );
+        let rule = json!({
+            "id": id,
+            "name": name,
+            "risk": parsed_risk,
+            "regenerable": true,
+            "kind": "other",
+            "impact": input.get("impact").and_then(Value::as_str).unwrap_or("").trim(),
+            "category": category,
+            "mode": mode,
+            "paths": paths,
+        });
+        let path = dir.join("custom.toml");
+        let mut reg = if path.exists() {
+            let raw = std::fs::read_to_string(&path).unwrap_or_default();
+            serde_json::from_str::<Value>(&raw).unwrap_or(json!({"version": 1, "rules": []}))
+        } else {
+            json!({"version": 1, "rules": []})
+        };
+        let rules = reg["rules"].as_array_mut().unwrap();
+        if rules.iter().any(|r| r["id"] == id) {
+            return json!(format!("规则 ID 已存在: {id}"));
+        }
+        rules.push(rule);
+        let text = toml::to_string_pretty(&reg).unwrap_or_default();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return json!(e.to_string());
+        }
+        let tmp = path.with_extension("toml.tmp");
+        if let Err(e) = std::fs::write(&tmp, &text) {
+            return json!(e.to_string());
+        }
+        match std::fs::rename(&tmp, &path) {
+            Ok(()) => json!(""),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                json!(e.to_string())
+            }
+        }
     }
 }
 
@@ -949,12 +1888,6 @@ fn icon_for(category: &str) -> &'static str {
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-fn hostname() -> String {
-    std::fs::read_to_string("/etc/hostname")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| std::env::var("HOSTNAME").unwrap_or_default())
 }
 
 /// (label, mount, total, free)
@@ -1051,6 +1984,14 @@ mod tests {
 mod integration_tests {
     use super::*;
     use std::time::SystemTime;
+
+    /// 无缓存时 LastScan 只返回空值，不能触发全量扫描占住引擎锁。
+    #[test]
+    fn last_scan_without_cache_does_not_scan() {
+        let mut e = Engine::new();
+        assert_eq!(e.dispatch("TaskService.LastScan", vec![]), Some(Value::Null));
+        assert!(e.last_summary.is_none());
+    }
 
     /// 端到端：真实扫描临时目录 → 清理（trash）→ 撤销，验证链路完整。
     #[test]

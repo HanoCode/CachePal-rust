@@ -117,8 +117,7 @@ export function AboutModal({
           const enabled = hasPopover || Boolean(entry.url);
           const isOpen = popover === entry.icon;
           return (
-            <Hint content={tFn(entry.desc)}><button
-              key={entry.label}
+            <Hint key={entry.label} content={tFn(entry.desc)}><button
               type="button"
               disabled={!enabled}
               aria-expanded={hasPopover ? isOpen : undefined}

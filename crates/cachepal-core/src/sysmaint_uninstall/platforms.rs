@@ -4,7 +4,7 @@
 //!   可信目录下非 cmd/powershell 宿主；残留按名称/bundle ID 匹配 AppData。
 //! - Linux：Flatpak / Snap / 用户 AppImage 目录只读清单，全部 guide_only。
 
-use super::{leftovers::Leftover, App, ScanReport};
+use super::{App, ScanReport, leftovers::Leftover};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -12,9 +12,8 @@ use std::path::PathBuf;
 // Windows
 // ---------------------------------------------------------------------------
 
-pub const WINDOWS_UNINSTALL_ROOTS: &[&str] = &[
-    r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
-];
+pub const WINDOWS_UNINSTALL_ROOTS: &[&str] =
+    &[r"Software\Microsoft\Windows\CurrentVersion\Uninstall"];
 
 /// 卸载器白名单目录（系统目录、Program Files、ProgramData、用户 AppData）。
 pub fn trusted_windows_uninstaller(exe: &str, base: &str) -> bool {
@@ -32,12 +31,20 @@ pub fn trusted_windows_uninstaller(exe: &str, base: &str) -> bool {
         r"\appdata\local\",
         r"\appdata\roaming\",
     ];
-    if !system_dirs.iter().any(|d| lower.starts_with(d) || lower.contains(d)) {
+    if !system_dirs
+        .iter()
+        .any(|d| lower.starts_with(d) || lower.contains(d))
+    {
         return false;
     }
     // cmd/powershell 等宿主即使位于系统目录也拒绝，防止任意命令执行。
     let blocked_hosts = [
-        "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "mshta.exe",
     ];
     !blocked_hosts.contains(&base.to_ascii_lowercase().as_str())
 }
@@ -78,11 +85,7 @@ pub fn parse_windows_command(raw: &str) -> Option<Vec<String>> {
             argv.push(token);
         }
     }
-    if argv.is_empty() {
-        None
-    } else {
-        Some(argv)
-    }
+    if argv.is_empty() { None } else { Some(argv) }
 }
 
 /// 从注册表命令构造受控卸载 argv；msiexec 转 /x {GUID} /qn。
@@ -170,7 +173,11 @@ pub fn official_uninstall_argv_linux(app: &App) -> Result<Vec<String>, String> {
         return Err("应用不属于官方引导卸载模式".into());
     }
     if app.install_source.starts_with("Flatpak") && app.bundle_id.contains('.') {
-        return Ok(vec!["flatpak".into(), "uninstall".into(), app.bundle_id.clone()]);
+        return Ok(vec![
+            "flatpak".into(),
+            "uninstall".into(),
+            app.bundle_id.clone(),
+        ]);
     }
     if app.install_source == "Snap" && app.bundle_id.starts_with("snap:") {
         return Ok(vec![
@@ -226,7 +233,11 @@ fn guide_app(name: &str, bundle_id: &str, version: &str, source: &str, guide: Ve
 /// Linux 只读清单：Flatpak / Snap / AppImage 目录；全部 guide_only。
 pub fn installed_apps_with_report_linux() -> (Vec<App>, ScanReport) {
     let mut report = ScanReport {
-        roots: vec!["flatpak --user".into(), "flatpak --system".into(), "snap".into()],
+        roots: vec![
+            "flatpak --user".into(),
+            "flatpak --system".into(),
+            "snap".into(),
+        ],
         ..ScanReport::default()
     };
     let mut apps = Vec::new();
@@ -242,7 +253,8 @@ pub fn installed_apps_with_report_linux() -> (Vec<App>, ScanReport) {
                     let name = e.file_name().to_string_lossy().into_owned();
                     if name.to_ascii_lowercase().ends_with(".appimage") {
                         apps.push(guide_app(
-                            name.trim_end_matches(".AppImage").trim_end_matches(".appimage"),
+                            name.trim_end_matches(".AppImage")
+                                .trim_end_matches(".appimage"),
                             &format!("appimage:{name}"),
                             "",
                             "AppImage",
@@ -263,7 +275,14 @@ fn scan_flatpak(report: &mut ScanReport) -> Vec<App> {
         report.errors.push("flatpak: command not found".into());
         return Vec::new();
     };
-    let Ok(out) = run_tool(&tool, &["list", "--app", "--columns=application,name,version,installation"]) else {
+    let Ok(out) = run_tool(
+        &tool,
+        &[
+            "list",
+            "--app",
+            "--columns=application,name,version,installation",
+        ],
+    ) else {
         report.errors.push("flatpak: list failed".into());
         return Vec::new();
     };
@@ -290,7 +309,10 @@ fn scan_flatpak(report: &mut ScanReport) -> Vec<App> {
             &fields[0],
             &version,
             &installation,
-            vec!["打开软件中心或运行 Flatpak 管理器".into(), "使用系统提供的卸载按钮".into()],
+            vec![
+                "打开软件中心或运行 Flatpak 管理器".into(),
+                "使用系统提供的卸载按钮".into(),
+            ],
         ));
         report.discovered += 1;
     }
@@ -338,8 +360,14 @@ mod tests {
         let argv = parse_windows_command(r#""C:\Program Files\App\un.exe" /S"#).unwrap();
         assert_eq!(argv[0], r"C:\Program Files\App\un.exe");
         assert_eq!(argv[1], "/S");
-        assert!(trusted_windows_uninstaller(r"C:\Program Files\App\un.exe", "un.exe"));
-        assert!(!trusted_windows_uninstaller(r"C:\Windows\System32\cmd.exe", "cmd.exe"));
+        assert!(trusted_windows_uninstaller(
+            r"C:\Program Files\App\un.exe",
+            "un.exe"
+        ));
+        assert!(!trusted_windows_uninstaller(
+            r"C:\Windows\System32\cmd.exe",
+            "cmd.exe"
+        ));
         assert!(!trusted_windows_uninstaller(r"D:\Apps\un.exe", "un.exe"));
     }
 
@@ -349,7 +377,15 @@ mod tests {
             r#"MsiExec.exe /I{12345678-1234-1234-1234-123456789012}"#,
         )
         .unwrap();
-        assert_eq!(argv, vec!["msiexec.exe", "/x", "{12345678-1234-1234-1234-123456789012}", "/qn"]);
+        assert_eq!(
+            argv,
+            vec![
+                "msiexec.exe",
+                "/x",
+                "{12345678-1234-1234-1234-123456789012}",
+                "/qn"
+            ]
+        );
         assert!(official_uninstall_argv_windows("").is_err());
         assert!(official_uninstall_argv_windows("cmd.exe /c evil").is_err());
     }
@@ -372,7 +408,10 @@ mod tests {
             bundle_id: "snap:hello".into(),
             ..App::default()
         };
-        assert_eq!(official_uninstall_argv_linux(&snap).unwrap(), vec!["snap", "remove", "hello"]);
+        assert_eq!(
+            official_uninstall_argv_linux(&snap).unwrap(),
+            vec!["snap", "remove", "hello"]
+        );
         let appimage = App {
             uninstall_mode: "guide_only".into(),
             install_source: "AppImage".into(),

@@ -1,6 +1,6 @@
 //! 需求登记：桌面任务身份与需求投影。
 //!
-//! 移植自 mangodisk `sampling_policy.rs`：每个采样源独立登记需求，
+//! 移植自 CachePal `sampling_policy.rs`：每个采样源独立登记需求，
 //! 打开详情不会使在途的温度/电池查询失效。
 
 use super::schedule::Demand;

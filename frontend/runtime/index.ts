@@ -59,9 +59,17 @@ const DIALOG_CALLS = new Set([
   "InstallerService.SelectFolder",
   "CustomCleanupService.SelectFolders",
   "DiskAnalysisService.SelectFolder",
+  "RuleStoreService.ChooseRulePackFile",
 ]);
 
 async function callDialog(name: string): Promise<unknown> {
+  if (name === "RuleStoreService.ChooseRulePackFile") {
+    const picked = await open({
+      directory: false, multiple: false, title: "选择规则包",
+      filters: [{ name: "ZIP 文件", extensions: ["zip"] }],
+    });
+    return typeof picked === "string" ? picked : "";
+  }
   if (name === "CustomCleanupService.SelectFolders") {
     const picked = await open({ directory: true, multiple: true, title: "选择扫描目录" });
     return Array.isArray(picked) ? picked : [];

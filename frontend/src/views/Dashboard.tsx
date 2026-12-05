@@ -54,6 +54,9 @@ export function Dashboard({ onOpenSource: _onOpenSource }: { onOpenSource: (id: 
   const selectRegenerable = useSelectionStore((s) => s.selectRegenerable);
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // 过滤用的去抖搜索词：输入框即时回显，排序/过滤按去抖值执行，
+  // 避免每敲一个字就对全部来源做一次排序+小写化。
+  const [filterQuery, setFilterQuery] = useState("");
   // 头部「重新扫描」下拉的扫描范围模式；选择磁盘走卷选择对话框，自定义走目录选择器。
   const [scanMode, setScanMode] = useState<FileScanMode>("standard");
   const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
@@ -66,13 +69,21 @@ export function Dashboard({ onOpenSource: _onOpenSource }: { onOpenSource: (id: 
   const selectForTarget = useSelectionStore((s) => s.selectForTarget);
   const [targetGb, setTargetGb] = useState(20);
 
-  const visibleSources = useMemo(() => (summary?.sources ?? [])
-    .slice()
-    .sort((a, b) => sourceBytes(b) - sourceBytes(a))
-    .filter((source) => {
-      const text = `${source.name} ${vendorLabel(source.vendor)} ${categoryLabel(source.category)}`.toLowerCase();
-      return text.includes(query.trim().toLowerCase());
-    }), [summary?.sources, query]);
+  useEffect(() => {
+    const timer = setTimeout(() => setFilterQuery(query), 120);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const visibleSources = useMemo(() => {
+    const needle = filterQuery.trim().toLowerCase();
+    const sources = summary?.sources ?? [];
+    // 无搜索词时只排序（排序键 sourceBytes 内部已缓存求和结果）。
+    if (!needle) return sources.slice().sort((a, b) => sourceBytes(b) - sourceBytes(a));
+    // 有搜索词时先过滤再排序，减少排序元素数量。
+    return sources
+      .filter((source) => `${source.name} ${vendorLabel(source.vendor)} ${categoryLabel(source.category)}`.toLowerCase().includes(needle))
+      .sort((a, b) => sourceBytes(b) - sourceBytes(a));
+  }, [summary?.sources, filterQuery]);
 
   // 按目标空间勾选：只取可选 + 可再生项，累加到目标值后进入结果页。
   const applyTarget = () => {
@@ -169,7 +180,7 @@ export function Dashboard({ onOpenSource: _onOpenSource }: { onOpenSource: (id: 
     if (state === "scanning" && !background) {
       return (
         <div className="flex flex-1 items-center justify-center p-6">
-          <div className="w-full max-w-md">
+          <div className="w-full max-w-xl">
             <ScanProgressPanel />
           </div>
         </div>

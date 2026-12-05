@@ -3,12 +3,11 @@
 //! Temperature/MaxTokens 为 None 时字段从请求体中整体省略（provider 默认）。
 
 use super::{
-    cap_text, four_part_prompt, validate_explanation, AiExplainContext, Explanation, Result,
-    Status,
+    AiExplainContext, Explanation, Result, Status, cap_text, four_part_prompt, validate_explanation,
 };
-use std::result::Result as StdResult;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use std::result::Result as StdResult;
 use std::time::Duration;
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
@@ -44,7 +43,6 @@ pub struct StreamUsage {
     pub prompt_tokens: Option<i64>,
     pub completion_tokens: Option<i64>,
 }
-
 
 /// 校验 AI 端点：只接受 http/https；http 仅限本机回环；禁止内嵌凭据。
 pub fn validate_endpoint(raw: &str) -> StdResult<(), String> {
@@ -88,7 +86,11 @@ fn parse_url(raw: &str) -> Option<(String, String, String)> {
         Some((u, h)) => (u, h),
         None => ("", authority),
     };
-    Some((scheme.to_ascii_lowercase(), hostport.to_string(), userinfo.to_string()))
+    Some((
+        scheme.to_ascii_lowercase(),
+        hostport.to_string(),
+        userinfo.to_string(),
+    ))
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -97,7 +99,8 @@ fn is_loopback_host(host: &str) -> bool {
         return true;
     }
     let inner = host.trim_start_matches('[').trim_end_matches(']');
-    inner.parse::<std::net::IpAddr>()
+    inner
+        .parse::<std::net::IpAddr>()
         .map(|ip| ip.is_loopback())
         .unwrap_or(false)
 }
@@ -332,7 +335,7 @@ impl AiClient {
                         err: "无法连接 AI 服务".into(),
                         ..Result::default()
                     },
-                )
+                );
             }
         };
         let mut req = client
@@ -362,7 +365,11 @@ impl AiClient {
                 } else {
                     Status::Connection
                 };
-                let err = if cancelled() { "已取消" } else { "无法连接 AI 服务" };
+                let err = if cancelled() {
+                    "已取消"
+                } else {
+                    "无法连接 AI 服务"
+                };
                 return (
                     Explanation::default(),
                     StreamUsage::default(),
@@ -447,7 +454,7 @@ impl AiClient {
                         err: "输出不是合法的四段式 JSON".into(),
                         ..Result::default()
                     },
-                )
+                );
             }
         };
         parsed.what = cap_text(&parsed.what, 80);
@@ -498,7 +505,12 @@ const MAX_TEXT_BYTES: usize = 64 << 10;
 const MAX_REASONING_BYTES: usize = 256 << 20;
 
 impl StreamState {
-    fn feed(&mut self, chunk: &[u8], openai: bool, emit: &mut dyn FnMut(&Delta)) -> StdResult<(), String> {
+    fn feed(
+        &mut self,
+        chunk: &[u8],
+        openai: bool,
+        emit: &mut dyn FnMut(&Delta),
+    ) -> StdResult<(), String> {
         if self.text.len() + self.reasoning.len() > MAX_STREAM_WIRE_BYTES {
             return Err("output_limit".into());
         }
@@ -551,7 +563,11 @@ impl StreamState {
         }
         if let Some(choices) = frame.get("choices").and_then(Value::as_array) {
             for ch in choices {
-                if ch.get("finish_reason").map(|f| !f.is_null()).unwrap_or(false) {
+                if ch
+                    .get("finish_reason")
+                    .map(|f| !f.is_null())
+                    .unwrap_or(false)
+                {
                     self.done = true;
                 }
                 let delta = ch.get("delta");
@@ -566,8 +582,9 @@ impl StreamState {
                             text: reasoning.into(),
                         });
                     }
-                } else if let Some(reasoning) =
-                    delta.and_then(|d| d.get("reasoning")).and_then(Value::as_str)
+                } else if let Some(reasoning) = delta
+                    .and_then(|d| d.get("reasoning"))
+                    .and_then(Value::as_str)
                     && self.reasoning.len() <= MAX_REASONING_BYTES
                 {
                     self.reasoning.push_str(reasoning);
@@ -593,7 +610,11 @@ impl StreamState {
         Ok(())
     }
 
-    fn feed_ndjson_line(&mut self, line: &str, emit: &mut dyn FnMut(&Delta)) -> StdResult<(), String> {
+    fn feed_ndjson_line(
+        &mut self,
+        line: &str,
+        emit: &mut dyn FnMut(&Delta),
+    ) -> StdResult<(), String> {
         let Ok(frame) = serde_json::from_str::<Value>(line) else {
             return Ok(());
         };
@@ -711,4 +732,3 @@ pub fn ask_text(client: &AiClient, system: &str, prompt: &str, json_mode: bool) 
     };
     summary_text(client, prompt.to_string(), system, validate)
 }
-

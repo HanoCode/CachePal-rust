@@ -103,11 +103,7 @@ pub struct ScanResult {
 }
 
 fn valid_rule_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// 校验整份偏好设置。
@@ -358,39 +354,40 @@ mod tests {
     fn validate_rejects_bad_rules() {
         let mut r = rule();
         r.id = "bad id".into();
-        assert!(validate(&Preferences {
-            rules: vec![r.clone()],
-            ..Preferences::default()
-        })
-        .is_err());
+        assert!(
+            validate(&Preferences {
+                rules: vec![r.clone()],
+                ..Preferences::default()
+            })
+            .is_err()
+        );
         let mut r2 = rule();
         r2.roots = vec!["relative/path".into()];
-        assert!(validate(&Preferences {
-            rules: vec![r2],
-            ..Preferences::default()
-        })
-        .is_err());
+        assert!(
+            validate(&Preferences {
+                rules: vec![r2],
+                ..Preferences::default()
+            })
+            .is_err()
+        );
         let dup = Preferences {
             rules: vec![rule(), rule()],
             ..Preferences::default()
         };
         assert!(validate(&dup).is_err());
-        assert!(validate(&Preferences {
-            rules: vec![rule()],
-            ..Preferences::default()
-        })
-        .is_ok());
+        assert!(
+            validate(&Preferences {
+                rules: vec![rule()],
+                ..Preferences::default()
+            })
+            .is_ok()
+        );
     }
 
     #[test]
     fn normalize_collapses_nested_roots() {
         let mut r = rule();
-        r.roots = vec![
-            "/a/b".into(),
-            "/a/b/c".into(),
-            "/a/b".into(),
-            "/x".into(),
-        ];
+        r.roots = vec!["/a/b".into(), "/a/b/c".into(), "/a/b".into(), "/x".into()];
         let p = Preferences {
             rules: vec![r],
             ..Preferences::default()

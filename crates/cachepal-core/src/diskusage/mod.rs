@@ -53,8 +53,7 @@ impl FileUsage {
     /// 计算与平台无关的派生字段。
     pub fn fill(&mut self) {
         if self.logical_bytes > 0 && self.allocated_bytes < self.logical_bytes {
-            self.sparse_ratio =
-                1.0 - self.allocated_bytes as f64 / self.logical_bytes as f64;
+            self.sparse_ratio = 1.0 - self.allocated_bytes as f64 / self.logical_bytes as f64;
         }
         let hole = self.logical_bytes.saturating_sub(self.allocated_bytes);
         self.sparse = self.sparse_ratio >= 0.10 && hole >= 1 << 20;
@@ -79,7 +78,11 @@ pub fn human(b: i64) -> String {
         n /= UNIT;
     }
     let units = ['K', 'M', 'G', 'T', 'P', 'E'];
-    format!("{:.1}{}", b as f64 / div as f64, units[exp.min(units.len() - 1)])
+    format!(
+        "{:.1}{}",
+        b as f64 / div as f64,
+        units[exp.min(units.len() - 1)]
+    )
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -219,12 +222,14 @@ fn clone_attrs(path: &Path, u: &mut FileUsage) {
     }
     // attrlist 布局：length | attribute_set(5×u32) | privatesize | cloneid | extflags | refcnt
     let returned = le(20);
-    let want = ATTR_CMNEXT_PRIVATESIZE | ATTR_CMNEXT_CLONEID | ATTR_CMNEXT_EXT_FLAGS | ATTR_CMNEXT_CLONE_REFCNT;
+    let want = ATTR_CMNEXT_PRIVATESIZE
+        | ATTR_CMNEXT_CLONEID
+        | ATTR_CMNEXT_EXT_FLAGS
+        | ATTR_CMNEXT_CLONE_REFCNT;
     if returned & want == 0 {
         return;
     }
-    u.private_bytes =
-        i64::from_le_bytes(buf[24..32].try_into().unwrap_or([0; 8]));
+    u.private_bytes = i64::from_le_bytes(buf[24..32].try_into().unwrap_or([0; 8]));
     u.clone_id = u64::from_le_bytes(buf[32..40].try_into().unwrap_or([0; 8]));
     let flags = u64::from_le_bytes(buf[40..48].try_into().unwrap_or([0; 8])) as u32;
     u.clone_refs = le(48);
@@ -278,7 +283,10 @@ pub struct Report {
 }
 
 /// 以「大小 → sha256」两级分组找出内容相同的普通文件。
-pub fn find_duplicates(paths: &[PathBuf], min_bytes: i64) -> std::io::Result<std::collections::HashMap<String, Vec<String>>> {
+pub fn find_duplicates(
+    paths: &[PathBuf],
+    min_bytes: i64,
+) -> std::io::Result<std::collections::HashMap<String, Vec<String>>> {
     use std::collections::HashMap;
 
     let mut by_size: HashMap<i64, Vec<PathBuf>> = HashMap::new();
@@ -289,7 +297,10 @@ pub fn find_duplicates(paths: &[PathBuf], min_bytes: i64) -> std::io::Result<std
         if !meta.file_type().is_file() || (meta.len() as i64) < min_bytes {
             continue;
         }
-        by_size.entry(meta.len() as i64).or_default().push(p.clone());
+        by_size
+            .entry(meta.len() as i64)
+            .or_default()
+            .push(p.clone());
     }
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     for ps in by_size.values() {
@@ -364,7 +375,8 @@ pub fn annotate(groups: std::collections::HashMap<String, Vec<String>>) -> Repor
         }
         r.groups.push(g);
     }
-    r.groups.sort_by_key(|g| std::cmp::Reverse(g.reclaim_keep_one));
+    r.groups
+        .sort_by_key(|g| std::cmp::Reverse(g.reclaim_keep_one));
     r
 }
 

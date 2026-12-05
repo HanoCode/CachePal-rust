@@ -75,10 +75,7 @@ pub fn watch(root: PathBuf) -> (Receiver<Change>, Box<dyn Watcher>) {
     });
     if let Ok(mut inner) = watcher {
         use notify::Watcher as _;
-        if inner
-            .watch(&root, notify::RecursiveMode::Recursive)
-            .is_ok()
-        {
+        if inner.watch(&root, notify::RecursiveMode::Recursive).is_ok() {
             return (rx, Box::new(NotifyWatcher { _inner: inner }));
         }
     }
@@ -239,7 +236,10 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let (rx, mut watcher) = watch(dir.clone());
-        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err()
+        );
         watcher.stop();
         std::fs::remove_dir_all(dir).ok();
     }

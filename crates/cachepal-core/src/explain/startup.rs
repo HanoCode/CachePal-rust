@@ -1,15 +1,26 @@
 //! 启动项分析：元数据输入、五段输出（作用/开启影响/关闭影响/开机影响/建议）。
 //! 输出可建议保留或禁用，但绝不允许命令、路径或精确耗时。
 
-use super::client::{ask_text, AiClient};
+use super::client::{AiClient, ask_text};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// 输出把建议变成可执行指令的模式；任一命中即丢弃整条 AI 回复。
 pub const STARTUP_COMMAND_PHRASES: &[&str] = &[
-    "sudo", "rm -", "kill ", "killall", "launchctl", "systemctl",
-    "终端执行", "命令行", "运行命令", "执行以下", "打开终端",
-    "删除文件", "卸载程序", "输入命令",
+    "sudo",
+    "rm -",
+    "kill ",
+    "killall",
+    "launchctl",
+    "systemctl",
+    "终端执行",
+    "命令行",
+    "运行命令",
+    "执行以下",
+    "打开终端",
+    "删除文件",
+    "卸载程序",
+    "输入命令",
 ];
 
 /// 发给模型的唯一数据：不含完整路径、命令行、参数或文件内容。
@@ -65,7 +76,9 @@ pub struct StartupOverviewContext {
 }
 
 fn contains_startup_command(text_lower: &str) -> bool {
-    STARTUP_COMMAND_PHRASES.iter().any(|p| text_lower.contains(p))
+    STARTUP_COMMAND_PHRASES
+        .iter()
+        .any(|p| text_lower.contains(p))
 }
 
 /// AI 输出闸门：五字段齐全、限长、无命令类措辞。允许「建议禁用/保留」。
@@ -111,9 +124,13 @@ fn startup_item_prompt(m: &StartupItemMeta) -> String {
 
 fn startup_overview_prompt(m: &StartupOverviewContext) -> String {
     let mut b = String::new();
-    b.push_str("你是 CachePal 的启动项分析助手。只依据下列聚合数字输出一段中文（不超过 240 字）。\n");
+    b.push_str(
+        "你是 CachePal 的启动项分析助手。只依据下列聚合数字输出一段中文（不超过 240 字）。\n",
+    );
     b.push_str("说明：当前启动负担构成、哪些类型的启动项更可能拖慢登录、以及一条总体建议（建议保留现状 / 建议复核某类启动项）。\n");
-    b.push_str("禁止输出命令、路径、操作步骤或精确耗时数字；不得声称测到了实测耗时；不确定处明确说明。\n");
+    b.push_str(
+        "禁止输出命令、路径、操作步骤或精确耗时数字；不得声称测到了实测耗时；不确定处明确说明。\n",
+    );
     b.push_str("聚合数据：");
     b.push_str(&json!(m).to_string());
     b
@@ -214,7 +231,9 @@ mod tests {
         e.advice = "建议禁用：资源占用较重".into();
         e.function = "x".repeat(101);
         assert!(!validate_startup_explanation(&e));
-        assert!(validate_startup_overview("当前启动负担主要由 5 个用户级代理构成。"));
+        assert!(validate_startup_overview(
+            "当前启动负担主要由 5 个用户级代理构成。"
+        ));
         assert!(!validate_startup_overview("请在终端执行 launchctl unload"));
         assert!(!validate_startup_overview(""));
     }

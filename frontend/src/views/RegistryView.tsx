@@ -12,6 +12,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useToastStore } from "@/stores/toastStore";
 import { cancelRegistryScan, deleteRegistryEntries, scanRegistry, type RegistryScan } from "@/services/api";
 import { BrandMark } from "@/components/BrandMark";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 
 /**
  * 注册表清理页（系统维护模块 M6，仅 Windows；docs/sysmaint-design.md §3.5）。
@@ -131,6 +132,29 @@ export function RegistryView() {
       </>}
     >
       {loading && <ScanState title={tt("正在扫描注册表残留")} description={tt("只检查文件关联，不读取注册表其他内容")} rows={6} />}
+      {!loading && entries.length > 0 && (
+        <AIAnalysisCard
+          mode="items"
+          domain="registry"
+          items={entries.map((e) => ({
+            id: e.name,
+            name: e.name,
+            category: "registry",
+            risk: e.issue ? "elevated" : "confirm",
+            selectable: true,
+            note: e.issue || undefined,
+          }))}
+          compact
+          onAdvice={(advice) => {
+            if (advice.action === "show_details" || advice.action === "navigate_to") {
+              const entry = entries.find((e) => e.name === advice.target);
+              if (entry) setDetail(entry);
+            } else if (advice.action === "run_scan") {
+              void load();
+            }
+          }}
+        />
+      )}
       {!loading && entries.map((e) => (
         <div key={e.name} className={toolRowClass}>
           <input

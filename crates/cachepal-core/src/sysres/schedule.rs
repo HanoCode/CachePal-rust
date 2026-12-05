@@ -1,6 +1,6 @@
 //! 确定性的需求登记与在途核算，被所有指标 worker 共享。
 //!
-//! 移植自 mangodisk `resident/sampling_schedule.rs`：
+//! 移植自 CachePal `resident/sampling_schedule.rs`：
 //! - update() 变更需求并递增 generation；细节可见性变化只换所有权（baseline），
 //!   不重置原生计数源；
 //! - begin()/complete() 保证同一槽位至多一个在途查询，旧结果永远无法覆盖
@@ -148,10 +148,7 @@ mod tests {
         });
         assert_eq!(slot.baseline_generation(), baseline);
         assert!(slot.begin(1001, 2000).is_none());
-        assert!(
-            !slot.complete(in_flight),
-            "旧的详情结果不能替代新需求"
-        );
+        assert!(!slot.complete(in_flight), "旧的详情结果不能替代新需求");
         assert!(slot.begin(1001, 2000).is_some());
         slot.update(Demand {
             active: true,

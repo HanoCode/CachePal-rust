@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub mod mcp;
 mod registry_data;
 use registry_data::{catalog_entries, handmade_slug, handwritten_agents, local_logos};
 
@@ -65,6 +66,9 @@ pub struct Item {
     pub size_bytes: i64,
     #[serde(rename = "fileCount")]
     pub file_count: i64,
+    /// 关联路径中最新文件 mtime 距今天数；-1 表示没有可读取的 mtime。
+    #[serde(rename = "lastFileActivityDaysAgo")]
+    pub last_file_activity_days_ago: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +87,9 @@ pub struct AgentScan {
     pub total_bytes: i64,
     #[serde(rename = "scannedAt")]
     pub scanned_at: String,
+    /// 所有条目中最近一次文件活动距今天数；-1 表示未知。
+    #[serde(rename = "lastFileActivityDaysAgo")]
+    pub last_file_activity_days_ago: i64,
 }
 
 /// Electron（VSCode 系）应用数据目录的可清理目标。
@@ -96,19 +103,97 @@ pub fn electron_targets(base: &str) -> Vec<Target> {
         glob: String::new(),
     };
     vec![
-        t("cached-data", "IDE 编译缓存", "各版本留下的代码缓存，旧版本的已经用不上，会重新生成", "safe", "CachedData"),
-        t("cache", "内置网页缓存", "内置页面的网页缓存，需要时会重新下载", "safe", "Cache"),
-        t("code-cache", "内置网页代码缓存", "内置页面的脚本编译缓存，需要时会重新生成", "safe", "Code Cache"),
-        t("gpu-cache", "GPU 缓存", "渲染缓存，需要时会重新生成", "safe", "GPUCache"),
-        t("dawn-cache", "图形缓存", "WebGPU 图形缓存，需要时会重新生成", "safe", "DawnGraphiteCache"),
-        t("dawn-webgpu-cache", "WebGPU 缓存", "WebGPU 着色缓存，需要时会重新生成", "safe", "DawnWebGPUCache"),
-        t("vsix-cache", "扩展下载缓存", "已安装扩展的安装包缓存，删后按需重新下载", "safe", "CachedExtensionVSIXs"),
-        t("logs", "IDE 日志", "每次启动写下的诊断记录，正在用的那份会保留", "confirm", "logs"),
-        t("crashpad", "崩溃转储", "崩溃报告，仅用于排查问题", "safe", "Crashpad"),
-        t("service-worker", "离线数据", "内置页面为离线打开存下的数据，会重新缓存", "safe", "Service Worker"),
-        t("backups", "代码改动快照", "Agent 改代码前存下的备份，用来撤回它的修改", "regret", "Backups"),
-        t("local-storage", "界面与会话数据", "内置页面的本地存储（含对话数据），清后需重新登录", "sensitive", "Local Storage"),
-        t("web-storage", "网页存储", "内置页面的网页数据（含对话数据），清后需重新登录", "sensitive", "WebStorage"),
+        t(
+            "cached-data",
+            "IDE 编译缓存",
+            "各版本留下的代码缓存，旧版本的已经用不上，会重新生成",
+            "safe",
+            "CachedData",
+        ),
+        t(
+            "cache",
+            "内置网页缓存",
+            "内置页面的网页缓存，需要时会重新下载",
+            "safe",
+            "Cache",
+        ),
+        t(
+            "code-cache",
+            "内置网页代码缓存",
+            "内置页面的脚本编译缓存，需要时会重新生成",
+            "safe",
+            "Code Cache",
+        ),
+        t(
+            "gpu-cache",
+            "GPU 缓存",
+            "渲染缓存，需要时会重新生成",
+            "safe",
+            "GPUCache",
+        ),
+        t(
+            "dawn-cache",
+            "图形缓存",
+            "WebGPU 图形缓存，需要时会重新生成",
+            "safe",
+            "DawnGraphiteCache",
+        ),
+        t(
+            "dawn-webgpu-cache",
+            "WebGPU 缓存",
+            "WebGPU 着色缓存，需要时会重新生成",
+            "safe",
+            "DawnWebGPUCache",
+        ),
+        t(
+            "vsix-cache",
+            "扩展下载缓存",
+            "已安装扩展的安装包缓存，删后按需重新下载",
+            "safe",
+            "CachedExtensionVSIXs",
+        ),
+        t(
+            "logs",
+            "IDE 日志",
+            "每次启动写下的诊断记录，正在用的那份会保留",
+            "confirm",
+            "logs",
+        ),
+        t(
+            "crashpad",
+            "崩溃转储",
+            "崩溃报告，仅用于排查问题",
+            "safe",
+            "Crashpad",
+        ),
+        t(
+            "service-worker",
+            "离线数据",
+            "内置页面为离线打开存下的数据，会重新缓存",
+            "safe",
+            "Service Worker",
+        ),
+        t(
+            "backups",
+            "代码改动快照",
+            "Agent 改代码前存下的备份，用来撤回它的修改",
+            "regret",
+            "Backups",
+        ),
+        t(
+            "local-storage",
+            "界面与会话数据",
+            "内置页面的本地存储（含对话数据），清后需重新登录",
+            "sensitive",
+            "Local Storage",
+        ),
+        t(
+            "web-storage",
+            "网页存储",
+            "内置页面的网页数据（含对话数据），清后需重新登录",
+            "sensitive",
+            "WebStorage",
+        ),
     ]
 }
 
@@ -131,10 +216,8 @@ struct CatalogEntry {
 pub fn registry() -> Vec<Agent> {
     let mut agents = handwritten_agents();
     let entries = catalog_entries();
-    let by_slug: HashMap<&str, &CatalogEntry> = entries
-        .iter()
-        .map(|c| (c.slug.as_str(), c))
-        .collect();
+    let by_slug: HashMap<&str, &CatalogEntry> =
+        entries.iter().map(|c| (c.slug.as_str(), c)).collect();
     let logos = local_logos();
     for a in &mut agents {
         if logos.contains(a.key.as_str()) {
@@ -212,7 +295,10 @@ fn find_app(name: &str) -> String {
         return String::new();
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    for base in [PathBuf::from("/Applications"), home.map(|h| h.join("Applications")).unwrap_or_default()] {
+    for base in [
+        PathBuf::from("/Applications"),
+        home.map(|h| h.join("Applications")).unwrap_or_default(),
+    ] {
         let p = base.join(format!("{name}.app"));
         if let Ok(st) = std::fs::metadata(&p)
             && st.is_dir()
@@ -275,7 +361,11 @@ pub fn expand_home(p: &str, home: &str) -> PathBuf {
 pub fn resolve_target(home: &str, t: &Target) -> Vec<PathBuf> {
     let root = expand_home(&t.path, home);
     if t.glob.is_empty() {
-        return if root.exists() { vec![root] } else { Vec::new() };
+        return if root.exists() {
+            vec![root]
+        } else {
+            Vec::new()
+        };
     }
     let pattern = match glob::Pattern::new(&root.join(&t.glob).to_string_lossy()) {
         Ok(p) => p,
@@ -320,6 +410,36 @@ pub fn measure(root: &Path) -> (i64, i64) {
     (size, files)
 }
 
+fn newest_mtime(root: &Path) -> Option<std::time::SystemTime> {
+    let mut newest = std::fs::symlink_metadata(root)
+        .ok()
+        .and_then(|m| m.modified().ok());
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        if entry.file_type().is_symlink() {
+            continue;
+        }
+        if let Ok(metadata) = entry.metadata()
+            && let Ok(mtime) = metadata.modified()
+            && newest.is_none_or(|current| mtime > current)
+        {
+            newest = Some(mtime);
+        }
+    }
+    newest
+}
+
+fn days_ago(mtime: Option<std::time::SystemTime>) -> i64 {
+    let Some(mtime) = mtime else { return -1 };
+    let age = std::time::SystemTime::now()
+        .duration_since(mtime)
+        .unwrap_or_default();
+    age.as_secs() as i64 / 86_400
+}
+
 /// 扫描一个 agent：检测安装状态，逐目标测量；空目标不上清单。
 pub fn scan(home: &str, a: &Agent) -> AgentScan {
     let mut out = AgentScan {
@@ -333,6 +453,7 @@ pub fn scan(home: &str, a: &Agent) -> AgentScan {
         items: Vec::new(),
         total_bytes: 0,
         scanned_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        last_file_activity_days_ago: -1,
     };
     if !out.installed {
         return out;
@@ -353,6 +474,11 @@ pub fn scan(home: &str, a: &Agent) -> AgentScan {
             continue;
         }
         out.total_bytes += size;
+        let activity = days_ago(newest_mtime(&paths[0]));
+        out.last_file_activity_days_ago = match (out.last_file_activity_days_ago, activity) {
+            (-1, value) => value,
+            (current, value) => current.min(value),
+        };
         out.items.push(Item {
             agent_key: a.key.clone(),
             target_id: t.id.clone(),
@@ -360,9 +486,13 @@ pub fn scan(home: &str, a: &Agent) -> AgentScan {
             desc: t.desc.clone(),
             risk: t.risk.clone(),
             path: paths[0].to_string_lossy().into_owned(),
-            paths: paths.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            paths: paths
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect(),
             size_bytes: size,
             file_count: files,
+            last_file_activity_days_ago: activity,
         });
     }
     out.items.sort_by_key(|i| std::cmp::Reverse(i.size_bytes));
@@ -379,72 +509,82 @@ pub fn scan_all(home: &str, agents: &[Agent]) -> Vec<AgentScan> {
     let workers = 4.min(agents.len()).max(1);
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                if i >= agents.len() {
-                    break;
-                }
-                let cached = |path: &Path| {
-                    let key = path.to_path_buf();
-                    let mut map = measurements.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(v) = map.get(&key) {
-                        return *v;
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if i >= agents.len() {
+                        break;
                     }
-                    let v = measure(path);
-                    map.insert(key, v);
-                    v
-                };
-                let a = &agents[i];
-                let mut result = AgentScan {
-                    key: a.key.clone(),
-                    name: a.name.clone(),
-                    desc: a.desc.clone(),
-                    icon: a.icon.clone(),
-                    logo: a.logo.clone(),
-                    installed: detect_installed(home, a),
-                    home_path: a.home_path.clone(),
-                    items: Vec::new(),
-                    total_bytes: 0,
-                    scanned_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                };
-                if result.installed {
-                    for t in &a.targets {
-                        let paths = resolve_target(home, t);
-                        if paths.is_empty() {
-                            continue;
+                    let cached = |path: &Path| {
+                        let key = path.to_path_buf();
+                        let mut map = measurements.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(v) = map.get(&key) {
+                            return *v;
                         }
-                        let mut size = 0i64;
-                        let mut files = 0i64;
-                        for p in &paths {
-                            let (s, c) = cached(p);
-                            size += s;
-                            files += c;
+                        let v = measure(path);
+                        map.insert(key, v);
+                        v
+                    };
+                    let a = &agents[i];
+                    let mut result = AgentScan {
+                        key: a.key.clone(),
+                        name: a.name.clone(),
+                        desc: a.desc.clone(),
+                        icon: a.icon.clone(),
+                        logo: a.logo.clone(),
+                        installed: detect_installed(home, a),
+                        home_path: a.home_path.clone(),
+                        items: Vec::new(),
+                        total_bytes: 0,
+                        scanned_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                        last_file_activity_days_ago: -1,
+                    };
+                    if result.installed {
+                        for t in &a.targets {
+                            let paths = resolve_target(home, t);
+                            if paths.is_empty() {
+                                continue;
+                            }
+                            let mut size = 0i64;
+                            let mut files = 0i64;
+                            for p in &paths {
+                                let (s, c) = cached(p);
+                                size += s;
+                                files += c;
+                            }
+                            if size == 0 && files == 0 {
+                                continue;
+                            }
+                            result.total_bytes += size;
+                            let activity = days_ago(newest_mtime(&paths[0]));
+                            result.last_file_activity_days_ago =
+                                match (result.last_file_activity_days_ago, activity) {
+                                    (-1, value) => value,
+                                    (current, value) => current.min(value),
+                                };
+                            result.items.push(Item {
+                                agent_key: a.key.clone(),
+                                target_id: t.id.clone(),
+                                name: t.name.clone(),
+                                desc: t.desc.clone(),
+                                risk: t.risk.clone(),
+                                path: paths[0].to_string_lossy().into_owned(),
+                                paths: paths
+                                    .iter()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .collect(),
+                                size_bytes: size,
+                                file_count: files,
+                                last_file_activity_days_ago: activity,
+                            });
                         }
-                        if size == 0 && files == 0 {
-                            continue;
-                        }
-                        result.total_bytes += size;
-                        result.items.push(Item {
-                            agent_key: a.key.clone(),
-                            target_id: t.id.clone(),
-                            name: t.name.clone(),
-                            desc: t.desc.clone(),
-                            risk: t.risk.clone(),
-                            path: paths[0].to_string_lossy().into_owned(),
-                            paths: paths
-                                .iter()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .collect(),
-                            size_bytes: size,
-                            file_count: files,
-                        });
+                        result
+                            .items
+                            .sort_by_key(|i| std::cmp::Reverse(i.size_bytes));
                     }
-                    result
-                        .items
-                        .sort_by_key(|i| std::cmp::Reverse(i.size_bytes));
+                    out.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(result);
                 }
-                out.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(result);
             });
         }
     });
@@ -472,7 +612,15 @@ mod tests {
     #[test]
     fn registry_contains_core_agents_and_catalog() {
         let agents = registry();
-        for key in ["claude", "codex", "gemini", "cursor", "vscode", "trae-trae", "trae-trae-cn"] {
+        for key in [
+            "claude",
+            "codex",
+            "gemini",
+            "cursor",
+            "vscode",
+            "trae-trae",
+            "trae-trae-cn",
+        ] {
             assert!(agents.iter().any(|a| a.key == key), "{key}");
         }
         // 网站目录条目已并入。
@@ -527,10 +675,7 @@ mod tests {
         assert_eq!(result.items.len(), 1);
         assert!(result.total_bytes >= 512);
         // 未安装时 items 为空。
-        let absent = scan(
-            &temp_home("absent").to_string_lossy(),
-            &agent,
-        );
+        let absent = scan(&temp_home("absent").to_string_lossy(), &agent);
         assert!(!absent.installed);
         assert!(absent.items.is_empty());
         std::fs::remove_dir_all(home).unwrap();

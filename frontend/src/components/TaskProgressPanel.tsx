@@ -183,7 +183,7 @@ export function ScanProgressPanel() {
             <span className="loading-dot">.</span>
           </span>
         </span>
-        <span className="tabular text-xs text-text-muted">
+        <span className="tabular shrink-0 whitespace-nowrap text-xs text-text-muted">
           <RollingNumber value={progress.done} />/{progress.total || "…"}
         </span>
         <div className="flex shrink-0 items-center gap-1">

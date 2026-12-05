@@ -9,8 +9,8 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use std::fmt::Write as _;
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -237,7 +237,8 @@ pub fn build_plan(
                     Ok((n, b)) => {
                         item.file_count += n;
                         item.total_bytes += b;
-                        item.identity.push(crate::identity::capture(Path::new(path)));
+                        item.identity
+                            .push(crate::identity::capture(Path::new(path)));
                     }
                     Err(e) => {
                         item.blocked = format!("无法读取 {path}: {e}");
@@ -253,7 +254,11 @@ pub fn build_plan(
 }
 
 /// 用用户勾选的会话构造确认；勾选了清单外或被阻断的会话返回错误。
-pub fn confirm(p: &Plan, session_ids: Vec<String>, at: chrono::DateTime<chrono::Utc>) -> Result<Confirmation, String> {
+pub fn confirm(
+    p: &Plan,
+    session_ids: Vec<String>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<Confirmation, String> {
     let allowed: HashSet<&str> = p
         .items
         .iter()
@@ -274,7 +279,11 @@ pub fn confirm(p: &Plan, session_ids: Vec<String>, at: chrono::DateTime<chrono::
 }
 
 /// 在 Execute 入口强制确认先于移动发生。
-fn verify_confirmation(p: &Plan, c: &Confirmation, now: chrono::DateTime<chrono::Utc>) -> Result<(), String> {
+fn verify_confirmation(
+    p: &Plan,
+    c: &Confirmation,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(), String> {
     if c.plan_id != p.id || c.digest != p.digest || plan_digest(p) != p.digest {
         return Err("quarantine: 清单未确认或确认与清单不一致".into());
     }
@@ -292,14 +301,18 @@ fn verify_confirmation(p: &Plan, c: &Confirmation, now: chrono::DateTime<chrono:
 /// 对清单的可见内容做 sha256：会话 ID、每个路径、文件数与大小。
 pub fn plan_digest(p: &Plan) -> String {
     let mut h = Sha256::new();
-        let _ = writeln!(h_worker(&mut h), "{}|{}", p.id, p.retention_days);
+    let _ = writeln!(h_worker(&mut h), "{}|{}", p.id, p.retention_days);
     let mut items = p.items.clone();
     items.sort_by(|a, b| a.session.id.cmp(&b.session.id));
     for it in &items {
         let _ = writeln!(
             h_worker(&mut h),
             "{}|{}|{}|{}|{}",
-            it.session.id, it.session.agent, it.file_count, it.total_bytes, it.blocked
+            it.session.id,
+            it.session.agent,
+            it.file_count,
+            it.total_bytes,
+            it.blocked
         );
         for a in &it.session.artifacts {
             let _ = writeln!(h_worker(&mut h), "  {}|{}", a.role, a.path);
@@ -359,7 +372,10 @@ fn safe_segment(s: &str) -> String {
 
 fn is_within(path: &Path, root: &Path) -> bool {
     match path.strip_prefix(root) {
-        Ok(rel) => rel.components().next().is_none_or(|c| !matches!(c, std::path::Component::ParentDir)),
+        Ok(rel) => rel
+            .components()
+            .next()
+            .is_none_or(|c| !matches!(c, std::path::Component::ParentDir)),
         Err(_) => false,
     }
 }
@@ -413,14 +429,17 @@ impl Store {
     }
 
     #[cfg(test)]
-    fn with_clock(root: impl Into<PathBuf>, now: chrono::DateTime<chrono::Utc>) -> std::io::Result<Self> {
+    fn with_clock(
+        root: impl Into<PathBuf>,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> std::io::Result<Self> {
         let s = Self::open(root)?;
         *s.now_fn.lock().unwrap() = Box::new(move || now);
         Ok(s)
     }
 
     fn now(&self) -> chrono::DateTime<chrono::Utc> {
-        (self.now_fn.lock().unwrap_or_else(|e| e.into_inner()) )()
+        (self.now_fn.lock().unwrap_or_else(|e| e.into_inner()))()
     }
 
     pub fn root(&self) -> &Path {
@@ -468,7 +487,12 @@ impl Store {
         if !it.blocked.is_empty() {
             return Err(it.blocked.clone());
         }
-        let paths: Vec<String> = it.session.artifacts.iter().map(|a| a.path.clone()).collect();
+        let paths: Vec<String> = it
+            .session
+            .artifacts
+            .iter()
+            .map(|a| a.path.clone())
+            .collect();
         for a in &it.session.artifacts {
             if is_within(Path::new(&a.path), &self.root) {
                 return Err(format!("拒绝隔离隔离区内部路径 {}", a.path));
@@ -492,7 +516,10 @@ impl Store {
             rand_hex(4),
             safe_segment(&it.session.id)
         );
-        let entry_dir = self.root.join(now.format("%Y-%m-%d").to_string()).join(&entry_id);
+        let entry_dir = self
+            .root
+            .join(now.format("%Y-%m-%d").to_string())
+            .join(&entry_id);
         std::fs::create_dir_all(&entry_dir).map_err(|e| e.to_string())?;
         let _ = nanos;
         let mut m = Manifest {
@@ -532,9 +559,14 @@ impl Store {
         // 2. 逐个移动；任一失败则把已移动的移回原位。
         for i in 0..m.artifacts.len() {
             let dst = entry_dir.join(&m.artifacts[i].stored);
-            if let Err(e) = move_verified(Path::new(&m.artifacts[i].original_path), &dst, &m.artifacts[i]) {
+            if let Err(e) = move_verified(
+                Path::new(&m.artifacts[i].original_path),
+                &dst,
+                &m.artifacts[i],
+            ) {
                 for b in m.artifacts[..i].iter().rev() {
-                    let _ = move_verified(&entry_dir.join(&b.stored), Path::new(&b.original_path), b);
+                    let _ =
+                        move_verified(&entry_dir.join(&b.stored), Path::new(&b.original_path), b);
                 }
                 m.state = State::Failed;
                 m.note = format!("rollback: {e}");
@@ -630,7 +662,8 @@ impl Store {
         match mode {
             PurgeMode::Permanent => {
                 for p in &stored {
-                    std::fs::remove_dir_all(p).or_else(|_| std::fs::remove_file(p))
+                    std::fs::remove_dir_all(p)
+                        .or_else(|_| std::fs::remove_file(p))
                         .map_err(|e| e.to_string())?;
                 }
             }
@@ -642,10 +675,13 @@ impl Store {
             }
         }
         m.state = State::Purged;
-        m.note = format!("purge:{}", match mode {
-            PurgeMode::Permanent => "permanent",
-            PurgeMode::Trash => "trash",
-        });
+        m.note = format!(
+            "purge:{}",
+            match mode {
+                PurgeMode::Permanent => "permanent",
+                PurgeMode::Trash => "trash",
+            }
+        );
         write_manifest(&entry_dir, &m).map_err(|e| e.to_string())?;
         self.journal("purge", &m);
         Ok(())
@@ -662,7 +698,9 @@ impl Store {
     }
 
     fn find(&self, entry_id: &str) -> Result<(PathBuf, Manifest), String> {
-        if entry_id.is_empty() || Path::new(entry_id).file_name() != Some(Path::new(entry_id).as_os_str()) {
+        if entry_id.is_empty()
+            || Path::new(entry_id).file_name() != Some(Path::new(entry_id).as_os_str())
+        {
             return Err(format!("非法条目 ID {entry_id:?}"));
         }
         let mut matches = Vec::new();
@@ -799,8 +837,7 @@ fn verify_tree(dst: &Path, rec: &ArtifactRecord) -> Result<(), String> {
         } else {
             dst.join(&f.rel_path)
         };
-        let info = std::fs::symlink_metadata(&p)
-            .map_err(|e| format!("{}: {e}", f.rel_path))?;
+        let info = std::fs::symlink_metadata(&p).map_err(|e| format!("{}: {e}", f.rel_path))?;
         if !f.link_target.is_empty() {
             let link = std::fs::read_link(&p).map_err(|e| e.to_string())?;
             if link.to_string_lossy() != f.link_target {
@@ -853,10 +890,12 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::copy(entry.path(), &target)
-                    .map_err(|e| e.to_string())?;
-                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(info.permissions().mode()))
-                    .map_err(|e| e.to_string())?;
+                std::fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+                std::fs::set_permissions(
+                    &target,
+                    std::fs::Permissions::from_mode(info.permissions().mode()),
+                )
+                .map_err(|e| e.to_string())?;
             }
             #[cfg(not(unix))]
             std::fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
@@ -914,8 +953,14 @@ mod tests {
             project: "proj".into(),
             title: "test session".into(),
             artifacts: vec![
-                Artifact { path: proj.to_string_lossy().into_owned(), role: "transcript".into() },
-                Artifact { path: sidecar.to_string_lossy().into_owned(), role: "sidecar".into() },
+                Artifact {
+                    path: proj.to_string_lossy().into_owned(),
+                    role: "transcript".into(),
+                },
+                Artifact {
+                    path: sidecar.to_string_lossy().into_owned(),
+                    role: "sidecar".into(),
+                },
             ],
             message_count: 2,
             attachment_refs: 0,
@@ -929,11 +974,8 @@ mod tests {
         let home = temp_dir("e2e");
         let store_root = temp_dir("store");
         let session = fixture_session(&home);
-        let original_paths: Vec<String> = session
-            .artifacts
-            .iter()
-            .map(|a| a.path.clone())
-            .collect();
+        let original_paths: Vec<String> =
+            session.artifacts.iter().map(|a| a.path.clone()).collect();
 
         let plan = build_plan(vec![session.clone()], None, 30, chrono::Utc::now());
         assert!(plan.items[0].blocked.is_empty());
@@ -980,7 +1022,9 @@ mod tests {
 
         let bin = SystemTrash;
         // 未到期强制=false → 拒绝。
-        let err = store.purge(&entry, PurgeMode::Trash, &bin, false).unwrap_err();
+        let err = store
+            .purge(&entry, PurgeMode::Trash, &bin, false)
+            .unwrap_err();
         assert!(err.contains("未到期"), "{err}");
         // 回收站不可用时拒绝（macOS 环境一般可用；此断言只在不可用分支生效）。
         let _ = store.purge(&entry, PurgeMode::Trash, &bin, true);

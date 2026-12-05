@@ -4,6 +4,7 @@ import { CleanWorkbenchService } from "../../bindings/github.com/HanoCode/CacheP
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
 import { SizeText } from "@/components/SizeText";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { ToolPageShell, toolRowClass } from "@/components/ToolPageShell";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -156,7 +157,32 @@ export function CleanWorkbenchView({ onNavigate }: { onNavigate: (view: string) 
             <div className="px-5 py-16 text-center text-sm text-text-muted">{t(filter === "all" ? "暂无可清理项" : "该分组暂无可清理项")}</div>
           )
         ) : (
-          entries.map((e) => (
+          <>
+            {entries.length > 0 && (
+              <AIAnalysisCard
+                mode="items"
+                domain="cleanup"
+                items={entries.map((e) => ({
+                  id: e.key,
+                  name: e.name,
+                  category: e.group,
+                  sizeBytes: e.sizeBytes,
+                  risk: e.selectable ? "confirm" : "protected",
+                  selectable: e.selectable,
+                  note: e.detail,
+                }))}
+                compact
+                onAdvice={(advice) => {
+                  if (advice.action === "show_details" || advice.action === "navigate_to") {
+                    // 定位到建议的分组：切换对应的过滤 tab 使条目可见。
+                    if (advice.target) setFilter(advice.target);
+                  } else if (advice.action === "run_scan") {
+                    void load();
+                  }
+                }}
+              />
+            )}
+            {entries.map((e) => (
             <div key={e.key} className={toolRowClass}>
               <input
                 type="checkbox"
@@ -180,7 +206,8 @@ export function CleanWorkbenchView({ onNavigate }: { onNavigate: (view: string) 
                 </button>
               )}
             </div>
-          ))
+          ))}
+            </>
         )}
       </ToolPageShell>
 

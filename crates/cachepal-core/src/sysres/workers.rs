@@ -1,12 +1,12 @@
 //! 按源独立的采样 worker：每个源一个线程 + 有界请求通道。
 //!
-//! 移植自 mangodisk `sampling_workers.rs` 的核心协议：
+//! 移植自 CachePal `sampling_workers.rs` 的核心协议：
 //! - 通道容量 1：慢的原生查询不能排队堆积请求；
 //! - 请求携带 generation，结果回调据此丢弃过期结果；
 //! - 线程 panic/退出时由 dispatch 检测并 retire，派发器不会派生
 //!   不可取消的原生查询。
 
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -144,15 +144,13 @@ fn run_worker(
         let done = timestamp_ms();
         // Drop 在持有它的 worker 上进行，原生查询完成后才丢弃。
         // 永远不要从回调里取消网络订阅。
-        let _ = events.send(SamplingEvent::Completed(
-            Box::new(Completion {
-                source,
-                generation: request.generation,
-                baseline_generation: request.baseline_generation,
-                requested_at_ms: request.requested_at_ms,
-                duration_ms: done.saturating_sub(started),
-            }),
-        ));
+        let _ = events.send(SamplingEvent::Completed(Box::new(Completion {
+            source,
+            generation: request.generation,
+            baseline_generation: request.baseline_generation,
+            requested_at_ms: request.requested_at_ms,
+            duration_ms: done.saturating_sub(started),
+        })));
         let _ = reading;
     }
 }

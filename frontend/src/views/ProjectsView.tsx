@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, GitBranch, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { AnalysisIntro, ScanModeButton, type FileScanMode } from "@/components/FileScanIntro";
 import { VolumeScanDialog } from "@/components/FileScanModeDialogs";
 import { CustomScanDialog } from "@/components/CustomScanDialog";
@@ -254,6 +255,31 @@ export function ProjectsView() {
               </div>
             )}
             {report.note && <div className="text-xs text-text-muted">{report.note}</div>}
+
+            <AIAnalysisCard
+              mode="items"
+              domain="projects"
+              items={projects.map((p) => ({
+                id: p.name || p.root,
+                name: p.name || p.root,
+                category: "project-cache",
+                sizeBytes: p.totalBytes,
+                itemCount: (p.caches ?? []).length,
+                risk: p.verdict,
+                selectable: p.verdict !== "blocked",
+                note: p.reason || undefined,
+              }))}
+              compact
+              onAdvice={(advice) => {
+                if (advice.action === "show_details" || advice.action === "navigate_to") {
+                  // 定位建议的项目：勾选它，让清理清单可见。
+                  const project = projects.find((p) => (p.name || p.root) === advice.target);
+                  if (project) toggle(project);
+                } else if (advice.action === "run_scan") {
+                  runScan();
+                }
+              }}
+            />
 
             {projects.map((p) => {
               const meta = VERDICT_META[p.verdict] ?? VERDICT_META.blocked;

@@ -1044,7 +1044,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
             <>
               <h1 className="mb-5 text-lg font-semibold">AI 工具</h1>
 
-              {/* AI 解释配置卡片：对齐 mangodisk AI 设置——Base URL / 模型 /
+              {/* AI 解释配置卡片：对齐 CachePal AI 设置——Base URL / 模型 /
                   API Key 显隐 / 高级设置折叠（推理模式、温度与 MaxTokens 可空
                   stepper、自定义请求头）。仅发送条目元数据，绝不上传文件内容。 */}
               <Card title="AI 解释" description="用 AI 了解条目用途与操作影响">
@@ -2211,7 +2211,7 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
 }
 
 /**
- * 可空的数值步进器：null 显示「服务商默认」（mangodisk 同语义——请求体不携带
+ * 可空的数值步进器：null 显示「服务商默认」（CachePal 同语义——请求体不携带
  * 该字段），此时按 +/- 设为 fallback 起点；点击数值恢复服务商默认。
  */
 function AiStepper({

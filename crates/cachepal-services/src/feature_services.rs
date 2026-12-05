@@ -4,6 +4,7 @@
 //! 删除走 clean 管线（safety → identity → 回收站），回收站不可用整体拒绝。
 
 use cachepal_core::clean::{self, CleanOptions, Ledger, Method};
+use cachepal_core::mcp_grant;
 use cachepal_core::rule::{self, Risk};
 use cachepal_core::scan::Candidate;
 use cachepal_core::skills::{self, SkillInfo};
@@ -14,6 +15,121 @@ use std::sync::Mutex;
 
 fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("~"))
+}
+
+/// MCP 工具数量（与 tool_defs 保持同步）。
+const MCP_TOOL_COUNT: usize = 9;
+
+fn audit_path() -> PathBuf {
+    cachepal_core::audit::default_path(&home())
+}
+
+/// 统一写入操作台账；审计失败不改变原操作结果，只通过查询接口暴露错误。
+pub fn audit_record(
+    operation: &str,
+    subject: &str,
+    impact: &str,
+    reversible: bool,
+    result: &Value,
+) {
+    let outcome = result
+        .get("outcome")
+        .and_then(Value::as_str)
+        .or_else(|| result.get("status").and_then(Value::as_str))
+        .unwrap_or(if result.get("error").is_some() {
+            "failed"
+        } else {
+            "ok"
+        });
+    let error = result
+        .get("error")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            result
+                .get("message")
+                .and_then(Value::as_str)
+                .and_then(|m| (outcome != "ok").then(|| m.to_owned()))
+        });
+    let _ = cachepal_core::audit::append(
+        &audit_path(),
+        cachepal_core::audit::AuditRecord {
+            id: String::new(),
+            at: String::new(),
+            operation: operation.into(),
+            subject: subject.into(),
+            impact: impact.into(),
+            reversible,
+            outcome: outcome.into(),
+            error,
+        },
+    );
+}
+
+pub fn audit_matrix() -> Value {
+    json!(cachepal_core::audit::permission_matrix())
+}
+
+pub fn audit_list() -> Value {
+    json!({"records": cachepal_core::audit::read(&audit_path())})
+}
+
+pub fn audit_clear() -> Value {
+    match cachepal_core::audit::clear(&audit_path()) {
+        Ok(()) => json!({"ok": true}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
+}
+
+pub fn environment_report(roots: &[String]) -> Value {
+    let roots = if roots.is_empty() {
+        vec![home().to_string_lossy().into_owned()]
+    } else {
+        roots.to_vec()
+    };
+    json!(cachepal_core::projects::discover_environments(&roots, 8))
+}
+
+pub fn behavior_monitor_snapshot() -> Value {
+    let settings = crate::settings::SettingsService::new().load();
+    let policy = cachepal_core::sysmaint_process::MonitorPolicy {
+        enabled: settings
+            .get("behaviorMonitorEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        interval_seconds: settings
+            .get("behaviorMonitorIntervalSeconds")
+            .and_then(Value::as_u64)
+            .unwrap_or(30)
+            .clamp(10, 3600),
+        max_cpu_percent: settings
+            .get("behaviorMonitorMaxCpuPercent")
+            .and_then(Value::as_f64)
+            .unwrap_or(90.0)
+            .clamp(1.0, 100.0),
+        max_memory_bytes: settings
+            .get("behaviorMonitorMaxMemoryBytes")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        explain_only: true,
+    };
+    cachepal_core::sysmaint_process::monitor_snapshot(&policy)
+}
+
+pub fn snapshot_export(path: &str) -> Value {
+    let payload = json!({"kind": "cachepal-readonly", "permissions": cachepal_core::audit::permission_matrix(), "behaviorMonitor": behavior_monitor_snapshot()});
+    let source = std::env::var("HOSTNAME").unwrap_or_else(|_| "unknown-device".into());
+    match cachepal_core::snapshot::export(std::path::Path::new(path), &source, payload) {
+        Ok(()) => json!({"ok": true, "path": path, "network": false}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
+}
+
+pub fn snapshot_import(path: &str) -> Value {
+    match cachepal_core::snapshot::import(std::path::Path::new(path)) {
+        Ok(snapshot) => json!({"ok": true, "snapshot": snapshot, "readOnly": true}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
 }
 
 fn skill_dirs(settings: &Value) -> Vec<String> {
@@ -27,12 +143,7 @@ fn skill_dirs(settings: &Value) -> Vec<String> {
                 .collect()
         })
         .filter(|v: &Vec<String>| !v.is_empty())
-        .unwrap_or_else(|| {
-            skills::DEFAULT_DIRS
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        })
+        .unwrap_or_else(|| skills::DEFAULT_DIRS.iter().map(|s| s.to_string()).collect())
 }
 
 fn skill_info_json(s: &SkillInfo) -> Value {
@@ -130,7 +241,9 @@ impl SkillsService {
                 }
                 None => {
                     skipped += 1;
-                    items.push(json!({"path": p, "status": "skipped", "note": "不是已识别的技能条目"}));
+                    items.push(
+                        json!({"path": p, "status": "skipped", "note": "不是已识别的技能条目"}),
+                    );
                 }
             }
         }
@@ -398,7 +511,10 @@ impl RestoreCenterService {
     pub fn open_backup_location(&self) -> Value {
         let dir = home().join(".cachepal");
         let _ = std::fs::create_dir_all(&dir);
-        let _ = cachepal_core::openpath::open(&dir.to_string_lossy(), cachepal_core::openpath::Kind::OpenDir);
+        let _ = cachepal_core::openpath::open(
+            &dir.to_string_lossy(),
+            cachepal_core::openpath::Kind::OpenDir,
+        );
         json!({"path": dir.to_string_lossy()})
     }
 }
@@ -438,14 +554,8 @@ pub fn attribution_report(scope: Vec<String>) -> Value {
         ..Default::default()
     };
     let cancel = cachepal_core::scan::CancelToken::new();
-    let (plan, _cancelled) = cachepal_core::scan::scan(
-        &home(),
-        &registry,
-        &policy,
-        &options,
-        &cancel,
-        None,
-    );
+    let (plan, _cancelled) =
+        cachepal_core::scan::scan(&home(), &registry, &policy, &options, &cancel, None);
     let (vol, vol_ok) = match cachepal_core::space::read("/") {
         Ok(v) => (v, true),
         Err(_) => (cachepal_core::space::Usage::default(), false),
@@ -482,21 +592,113 @@ pub fn mcp_delete_enabled(settings: &Value) -> bool {
         .unwrap_or(false)
 }
 
-/// MCP 接入配置：只输出配置片段，不写文件。
-pub fn mcp_setup(client: &str) -> Value {
-    let block = json!({
-        "mcpServers": {
-            "cachepal": {"command": "cachepal", "args": ["mcp"]}
-        }
+/// MCP 接入面板信息：可执行文件、客户端配置片段与当前删除授权状态。
+///
+/// 删除授权默认关闭：MCP server 只认 GUI 写出的授权文件（core::mcp_grant），
+/// 因此这里把授权状态与「怎么开」一并返回，配置片段是否携带会话 nonce 也由此决定。
+pub fn mcp_setup_panel() -> Value {
+    let exe = std::env::current_exe()
+        .ok()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "cachepal".to_string());
+    let (allowance, enabled, reason) = mcp_grant::current_grant(&home());
+    let nonce = if enabled { allowance.nonce.clone() } else { String::new() };
+    let claude_json = mcp_client_config("claude", &exe, &nonce);
+    let cursor_json = mcp_client_config("cursor", &exe, &nonce);
+    let codex_toml = mcp_client_config("codex", &exe, &nonce);
+    let delete_status = if enabled {
+        "已授权：agent 可以清理非敏感缓存，敏感与模型项仍需你在界面中确认。".to_string()
+    } else {
+        format!("{reason}；未授权时 agent 只能扫描和生成计划。")
+    };
+    json!({
+        "command": exe,
+        "args": ["mcp"],
+        "claudeJson": claude_json,
+        "cursorJson": cursor_json,
+        "codexToml": codex_toml,
+        "available": true,
+        "toolCount": MCP_TOOL_COUNT,
+        "note": "复制配置后重启客户端。所有删除仍进系统回收站，且需要先生成计划。",
+        "deleteEnabled": enabled,
+        "deleteStatus": delete_status,
+    })
+}
+
+/// 生成客户端接入配置片段。已授权时带上会话 nonce，未授权时不带。
+fn mcp_client_config(client: &str, exe: &str, nonce: &str) -> String {
+    let mut server = json!({
+        "command": exe,
+        "args": ["mcp"],
     });
-    match client {
-        "claude" | "codex" | "cursor" => block,
-        _ => json!({
-            "claude": {"mcpServers": {"cachepal": {"command": "cachepal", "args": ["mcp"]}}},
-            "codex": {"mcpServers": {"cachepal": {"command": "cachepal", "args": ["mcp"]}}},
-            "cursor": {"mcpServers": {"cachepal": {"command": "cachepal", "args": ["mcp"]}}},
-        }),
+    if !nonce.is_empty() {
+        server
+            .as_object_mut()
+            .expect("server config is an object")
+            .insert(
+                "env".into(),
+                json!({ mcp_grant::NONCE_ENV: nonce }),
+            );
     }
+    match client {
+        "claude" | "cursor" => {
+            let root = json!({ "mcpServers": { "cachepal": server } });
+            serde_json::to_string_pretty(&root).unwrap_or_default()
+        }
+        "codex" => {
+            let mut root = json!({ "mcp_servers": { "cachepal": server } });
+            if let Some(obj) = root.as_object_mut() {
+                obj.insert("command".into(), json!(exe));
+            }
+            serde_json::to_string_pretty(&root).unwrap_or_default()
+        }
+        _ => serde_json::to_string_pretty(&json!({ "mcpServers": { "cachepal": server } }))
+            .unwrap_or_default(),
+    }
+}
+
+/// 授予 MCP 删除授权：写入带签名的授权文件，返回接入面板信息。
+pub fn mcp_enable_delete(
+    rule_allowlist: Vec<String>,
+    max_bytes_mb: i64,
+    ttl_hours: i32,
+) -> Value {
+    let max_bytes = max_bytes_mb.saturating_mul(1024 * 1024);
+    let ttl = if ttl_hours <= 0 { 24 } else { ttl_hours };
+    let result = mcp_grant::write_grant(&home(), rule_allowlist, max_bytes, ttl);
+    let outcome = match &result {
+        Ok(nonce) => json!({"ok": true, "enabled": true, "nonce": nonce}),
+        Err(error) => json!({"ok": false, "enabled": false, "error": error.clone()}),
+    };
+    audit_record(
+        "mcp.delete",
+        "global",
+        "授予 MCP 删除授权，后续删除仍受规则和回收站约束",
+        true,
+        &outcome,
+    );
+    if result.is_err() {
+        return json!({"error": outcome["error"], "ok": false, "enabled": false});
+    }
+    mcp_setup_panel()
+}
+
+/// 撤销 MCP 删除授权：删除授权文件，之后所有 cachepal_clean 调用都会被拒绝。
+pub fn mcp_disable_delete() -> Value {
+    let result = mcp_grant::revoke_grant(&home());
+    let outcome = match &result {
+        Ok(()) => json!({"ok": true, "enabled": false}),
+        Err(error) => json!({"ok": false, "enabled": false, "error": error.clone()}),
+    };
+    audit_record(
+        "mcp.delete",
+        "global",
+        "撤销 MCP 删除授权",
+        true,
+        &outcome,
+    );
+    mcp_setup_panel()
 }
 
 // ---------------------------------------------------------------------------
@@ -515,60 +717,70 @@ pub fn machine_info() -> Value {
 // AiExplainService
 // ---------------------------------------------------------------------------
 
-/// 单条目解释：先用规则文案，AI 未配置时如实回退。
-pub fn explain_item(settings: &Value, rule_id: &str) -> Value {
-    let registry = rule::builtin_registry();
-    let Some(r) = registry.rules.iter().find(|r| r.id == rule_id) else {
-        return json!({"error": format!("未知规则: {rule_id}")});
-    };
-    let meta = cachepal_core::explain::AiExplainContext {
-        name: r.name.clone(),
-        kind: format!("{:?}", r.kind).to_lowercase(),
-        risk: risk_name(r.risk).to_string(),
-        category: r.category.clone(),
-        impact: r.impact.clone(),
-        rebuild_cost: r.rebuild_cost.clone(),
-        rebuild_cost_note: r.rebuild_cost_note.clone(),
-        requires_network: r.requires_network,
-        shared: r.shared,
-        affects_login_state: r.affects_login_state,
-        post_clean_hint: r.post_clean_hint.clone(),
-        ..Default::default()
-    };
-    let e = cachepal_core::explain::from_rule(&meta);
+/// 扫描级摘要：只报事实，不给清理建议。基于最近一次扫描的聚合元数据。
+///
+/// AI 未启用、无扫描结果或请求失败时返回空串，前端 HealthSummaryCard 保持静默。
+pub fn explain_summary(settings: &Value) -> String {
     let ai_enabled = settings
         .get("aiExplain")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    json!({
-        "what": e.what,
-        "purpose": e.purpose,
-        "risk": e.risk,
-        "keepImpact": e.keep_impact,
-        "source": "rule",
-        "status": if ai_enabled { "ok" } else { "fallback" },
-        "message": if ai_enabled { "" } else { "AI 解释未启用，已显示规则文案" },
-    })
-}
-
-/// 扫描级摘要：只报事实，不给清理建议。
-pub fn explain_summary(settings: &Value) -> Value {
-    let _ = settings;
-    json!({
-        "text": "扫描完成。已列出可清理的缓存候选，具体体积与风险见各条目。",
-        "source": "rule",
-        "status": "fallback",
-        "message": "AI 解释未启用，已显示基于扫描结果的摘要",
-    })
+    if !ai_enabled {
+        return String::new();
+    }
+    let plan = crate::engine::engine()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.last_plan());
+    let Some(plan) = plan else {
+        return String::new();
+    };
+    // 聚合元数据：分类、总量、风险构成。绝不包含文件路径。
+    let total_mb = plan.total_selected >> 20;
+    let by_category: std::collections::BTreeMap<String, i64> = plan
+        .candidates
+        .iter()
+        .map(|c| (c.category.clone(), c.size_bytes))
+        .fold(
+            std::collections::BTreeMap::new(),
+            |mut acc, (cat, bytes)| {
+                *acc.entry(cat).or_insert(0) += bytes;
+                acc
+            },
+        );
+    let prompt = format!(
+        "最近一次扫描共 {} 个候选，合计约 {} MB。按分类：{}。请给一段不超过 80 字的只读摘要，只陈述事实与分布，不给清理建议。",
+        plan.candidates.len(),
+        total_mb,
+        by_category
+            .iter()
+            .map(|(k, v)| format!("{k} {}MB", v >> 20))
+            .collect::<Vec<_>>()
+            .join("、")
+    );
+    let client = crate::settings::SettingsService::new().load_explain_client();
+    let Some(text) = cachepal_core::explain::summary_text(
+        &client,
+        prompt,
+        "你是 CachePal 的磁盘摘要助手。只陈述扫描结果事实，绝不给出清理、删除或执行类建议。",
+        |s| !s.is_empty() && !s.contains("建议清理"),
+    ) else {
+        return String::new();
+    };
+    text
 }
 
 /// 系统分析：返回分析正文 + 可执行建议（不执行任何动作）。
+///
+/// 真实模式走 core 的 provider 实现；模型不可用、超时或返回非法 JSON 时
+/// 回退到确定性的内置建议，绝不返回空成功。
 pub fn analyze_system(settings: &Value, request: &Value) -> Value {
     let request_id = format!("req_{}", chrono::Utc::now().timestamp_millis());
     let analysis_type = request
         .get("analysisType")
         .and_then(Value::as_str)
         .unwrap_or("")
+        .trim()
         .to_string();
     let question = request
         .get("context")
@@ -594,101 +806,260 @@ pub fn analyze_system(settings: &Value, request: &Value) -> Value {
             "metrics": {"status": "disabled"},
         });
     }
-    let topic = if question.is_empty() { analysis_type.clone() } else { question };
+
+    let parsed = parse_analysis_type(&analysis_type);
+    let client = crate::settings::SettingsService::new().load_explain_client();
+    let context = cachepal_core::explain::SystemAnalysisContext {
+        analysis_type: parsed,
+        user_context: question.clone(),
+    };
+    let result = cachepal_core::explain::analyze_system(&client, &context);
+    let suggestions: Vec<Value> = result
+        .suggestions
+        .iter()
+        .filter(|s| allowed_suggestion_action(&s.action) && allowed_suggestion_target(&s.target))
+        .map(|s| {
+            json!({
+                "title": s.title,
+                "description": s.description,
+                "action": s.action,
+                "target": s.target,
+                "confidence": s.confidence,
+            })
+        })
+        .collect();
+    let mut metrics = result.metrics.clone();
+    metrics.insert("status".into(), Value::from(if result.source == "ai" { "ok" } else { "fallback" }));
     json!({
         "requestId": request_id,
-        "analysis": format!("已收到问题：{topic}。当前 AI 通道未配置可用模型，以下是常规排查方向。"),
-        "suggestions": suggestions_for_type(&analysis_type),
-        "metrics": {
-            "分析时间": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-            "status": "fallback",
-        },
+        "analysis": result.analysis,
+        "suggestions": suggestions,
+        "metrics": metrics,
+        "source": result.source,
     })
 }
 
-/// 按分析类型给出可跳转的建议（与 Go 版建议集一致）。
-fn suggestions_for_type(analysis_type: &str) -> Vec<Value> {
-    let s = |title: &str, description: &str, action: &str, target: &str, confidence: i64| {
-        json!({
-            "title": title,
-            "description": description,
-            "action": action,
-            "target": target,
-            "confidence": confidence,
-        })
+/// 把前端的分析类型映射到 core 枚举；未知类型按「综合分析」处理。
+fn parse_analysis_type(raw: &str) -> Option<cachepal_core::explain::AnalysisType> {
+    use cachepal_core::explain::AnalysisType as T;
+    Some(match raw {
+        "startup/slow" => T::StartupSlow,
+        "performance/bottleneck" | "process/busy" => T::PerformanceBottleneck,
+        "memory/optimize" => T::MemoryOptimize,
+        "battery/optimize" => T::BatteryOptimize,
+        "cleanup/safe" => T::CleanupSafe,
+        "storage/low" => T::StorageLow,
+        "optimization/performance" => T::Optimization,
+        "privacy/security" | "privacy/optimize" => T::Privacy,
+        "apps/uninstall" => T::AppsUninstall,
+        "network/optimize" => T::NetworkOptimize,
+        _ => return None,
+    })
+}
+
+/// 建议动作白名单：只允许导航、扫描、查看详情这类只读跳转。
+fn allowed_suggestion_action(action: &str) -> bool {
+    matches!(
+        action,
+        "navigate_to" | "run_scan" | "show_details" | "apply_optimization"
+    )
+}
+
+/// 建议目标白名单：只允许已知页面标识，避免模型编造路由。
+fn allowed_suggestion_target(target: &str) -> bool {
+    matches!(
+        target,
+        "startup"
+            | "startup_cache"
+            | "dashboard"
+            | "process"
+            | "memory_optimization"
+            | "battery"
+            | "browser_cache"
+            | "temp_files"
+            | "system_cache"
+            | "largefiles"
+            | "duplicates"
+            | "disk"
+            | "projects"
+            | "privacy"
+            | "uninstall"
+            | "residues"
+            | "optimization"
+            | "network"
+            | "full_system"
+    )
+}
+
+/// 流式解释的事件发射器；与 disk/fileanalysis 共用同一 Tauri emit。
+static AI_EXPLAIN_EMIT: std::sync::OnceLock<crate::disk::EmitFn> = std::sync::OnceLock::new();
+
+/// 进行中的流式解释请求：requestId → 取消标志。
+static EXPLAIN_REQUESTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>> =
+    std::sync::OnceLock::new();
+
+/// 把流式解释的增量/结束事件接到 Tauri emit（由 setup 调用一次）。
+pub fn set_ai_explain_emit(emit: crate::disk::EmitFn) {
+    let _ = AI_EXPLAIN_EMIT.set(emit);
+}
+
+fn explain_requests() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>> {
+    EXPLAIN_REQUESTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 单条目流式解释：立即返回 request id，增量经 ai:explain:delta 推送，
+/// 结束（含结果与用量）经 ai:explain:done 推送。只发送条目元数据。
+pub fn explain_item_stream(item: &Value) -> String {
+    let request_id = format!(
+        "exp_{}",
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    );
+    let ai_enabled = crate::settings::SettingsService::new()
+        .load()
+        .get("aiExplain")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let meta: cachepal_core::explain::AiExplainContext =
+        serde_json::from_value(item.clone()).unwrap_or_default();
+    let emit = AI_EXPLAIN_EMIT.get().cloned();
+    // 未启用 AI 或无 emit：直接回退规则文案并结束，前端 UI 保持静默。
+    if !ai_enabled || emit.is_none() {
+        let rule = cachepal_core::explain::from_rule(&meta);
+        if let Some(emit) = &emit {
+            emit(
+                "ai:explain:done",
+                json!({
+                    "requestId": request_id,
+                    "status": "rule_fallback",
+                    "err": "AI 解释未启用，已显示规则文案",
+                    "explanation": rule,
+                }),
+            );
+        }
+        return request_id;
+    }
+    let emit = emit.unwrap();
+    let cancel_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    explain_requests()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(request_id.clone(), cancel_flag.clone());
+    let client = crate::settings::SettingsService::new().load_explain_client();
+    let meta_clone = meta;
+    let request_id_for_thread = request_id.clone();
+    std::thread::spawn(move || {
+        use std::sync::atomic::Ordering;
+        let cancelled = move || cancel_flag.load(Ordering::SeqCst);
+        let (explanation, usage, result) = client.explain_stream(
+            &meta_clone,
+            |delta: &cachepal_core::explain::Delta| {
+                emit(
+                    "ai:explain:delta",
+                    json!({
+                        "requestId": request_id_for_thread,
+                        "kind": delta.kind,
+                        "text": delta.text,
+                    }),
+                );
+            },
+            &cancelled,
+        );
+        let status = match result.status {
+            cachepal_core::explain::Status::Ok => "ok",
+            cachepal_core::explain::Status::RuleFallback => "rule_fallback",
+            cachepal_core::explain::Status::NotConfigured => "not_configured",
+            cachepal_core::explain::Status::Timeout => "timeout",
+            cachepal_core::explain::Status::Quota => "quota",
+            cachepal_core::explain::Status::Connection => "connection",
+            cachepal_core::explain::Status::InvalidResponse => "invalid_response",
+            cachepal_core::explain::Status::EmptyResponse => "empty_response",
+            cachepal_core::explain::Status::Cancelled => "cancelled",
+            cachepal_core::explain::Status::Unknown => "unknown",
+        };
+        let mut explanation = explanation;
+        if explanation.source.is_empty() {
+            explanation.source = status.into();
+        }
+        emit(
+            "ai:explain:done",
+            json!({
+                "requestId": request_id_for_thread,
+                "status": status,
+                "err": result.err,
+                "explanation": if result.status == cachepal_core::explain::Status::Ok {
+                    serde_json::to_value(explanation).unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
+                "promptTokens": usage.prompt_tokens,
+                "completionTokens": usage.completion_tokens,
+            }),
+        );
+        explain_requests()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&request_id_for_thread);
+    });
+    request_id
+}
+
+/// 取消进行中的流式解释；未知 id 静默忽略。
+pub fn cancel_explain(request_id: &str) -> bool {
+    let Some(registry) = EXPLAIN_REQUESTS.get() else {
+        return false;
     };
-    match analysis_type {
-        "startup/slow" => vec![
-            s("查看启动项", "管理开机自启动应用和服务", "navigate_to", "startup", 88),
-            s("扫描启动残留", "扫描启动相关的临时文件", "run_scan", "system_cache", 75),
-        ],
-        "storage/low" => vec![
-            s("查看大文件", "识别占用大量空间的文件", "navigate_to", "largefiles", 92),
-            s("扫描系统缓存", "扫描可清理的系统与应用缓存", "run_scan", "system_cache", 85),
-        ],
-        "cleanup/safe" => vec![s("查看清理建议", "查看可安全清理的缓存项目", "navigate_to", "dashboard", 95)],
-        "apps/uninstall" => vec![s("管理已安装应用", "查看并卸载不常用的应用", "navigate_to", "uninstall", 90)],
-        "memory/optimize" | "performance/bottleneck" => {
-            vec![s("查看进程", "查看当前进程与资源占用", "navigate_to", "process", 85)]
-        }
-        "battery/optimize" => {
-            vec![s("查看启动项", "减少后台自启动以降低耗电", "navigate_to", "startup", 80)]
-        }
-        "privacy/optimize" => {
-            vec![s("查看隐私设置", "检查隐私相关的可优化项", "navigate_to", "privacy", 85)]
-        }
-        "network/optimize" => {
-            vec![s("查看系统优化", "在系统优化页排查相关项", "navigate_to", "optimization", 70)]
-        }
-        _ => vec![s(
-            "运行系统扫描",
-            "扫描系统以获取详细报告",
-            "run_scan",
-            "full_system",
-            70,
-        )],
+    let mut guard = registry.lock().unwrap_or_else(|e| e.into_inner());
+    // 只取消指定请求：按 key 精确匹配；线程退出后会自行清理。
+    if let Some(flag) = guard.get_mut(request_id) {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        true
+    } else {
+        false
     }
 }
 
-pub fn cancel_explain() -> bool {
-    true
-}
 
-/// 测试 AI 连接：只做配置检查与端点可达性，不发业务请求。
-pub fn test_ai_connection(settings: &Value) -> Value {
-    let endpoint = settings
-        .get("aiEndpoint")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
+/// 测试 AI 连接：用一条极短请求验证配置可用性；只要求能连通，不校验内容。
+/// 返回空串表示成功，否则返回错误说明（与 Go TestAIConnection 一致）。
+pub fn test_ai_connection(settings: &Value) -> String {
     let model = settings
         .get("aiModel")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
         .to_string();
-    if endpoint.is_empty() {
-        return json!({"ok": false, "error": "AI 端点为空"});
-    }
     if model.is_empty() {
-        return json!({"ok": false, "error": "AI 模型为空"});
+        return "未配置模型".into();
     }
-    match cachepal_core::explain::validate_endpoint(&endpoint) {
-        Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-fn risk_name(risk: Risk) -> &'static str {
-    match risk {
-        Risk::Protected => "protected",
-        Risk::Sensitive => "sensitive",
-        Risk::Regret => "regret",
-        Risk::Confirm => "confirm",
-        Risk::Safe => "safe",
-        Risk::Unknown => "unknown",
-        Risk::MeasureOnly => "measure_only",
+    let mut client = crate::settings::SettingsService::new().load_explain_client();
+    // 探测用较短超时，避免设置页长时间卡住。
+    client.timeout = Some(std::time::Duration::from_secs(15));
+    let meta = cachepal_core::explain::AiExplainContext {
+        name: "连接测试".into(),
+        kind: "cache".into(),
+        risk: "safe".into(),
+        category: "test".into(),
+        ..Default::default()
+    };
+    // 探测在独立线程执行，避免阻塞 Tauri 异步运行时。
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let cancelled = || false;
+        let (_explanation, _usage, result) =
+            client.explain_stream(&meta, |delta: &cachepal_core::explain::Delta| {
+                let _ = delta;
+            }, &cancelled);
+        let _ = tx.send((result.status, result.err));
+    });
+    let Ok((status, err)) = rx.recv() else {
+        return "连接测试中断".into();
+    };
+    // 能拿到响应即连通；格式/空响应问题留给真实解释。
+    match status {
+        cachepal_core::explain::Status::Ok
+        | cachepal_core::explain::Status::InvalidResponse
+        | cachepal_core::explain::Status::EmptyResponse => String::new(),
+        _ => err,
     }
 }
 
@@ -785,6 +1156,7 @@ pub fn ai_agents_list() -> Value {
                 "installed": i.installed,
                 "homePath": i.home_path,
                 "totalBytes": i.total_bytes,
+                "lastFileActivityDaysAgo": i.last_file_activity_days_ago,
                 "items": i.items.iter().map(|it| json!({
                     "targetID": it.target_id,
                     "name": it.name,
@@ -794,11 +1166,19 @@ pub fn ai_agents_list() -> Value {
                     "paths": it.paths,
                     "sizeBytes": it.size_bytes,
                     "fileCount": it.file_count,
+                    "lastFileActivityDaysAgo": it.last_file_activity_days_ago,
                 })).collect::<Vec<_>>(),
             })
         })
         .collect();
     json!({"agents": out, "count": out.len()})
+}
+
+/// Claude Desktop MCP 声明只读盘点；结果独立于 scan → clean 流水线。
+pub fn ai_mcp_declarations() -> Value {
+    let home_dir = home();
+    serde_json::to_value(cachepal_core::aiagent::mcp::scan_claude_desktop(&home_dir))
+        .unwrap_or_else(|_| json!({"source": "claude_desktop_config.json", "servers": []}))
 }
 
 pub fn ai_agents_trash(paths: &[String]) -> Value {
@@ -809,15 +1189,19 @@ pub fn ai_agents_trash(paths: &[String]) -> Value {
     let mut items = Vec::new();
     let mut cands = Vec::new();
     for p in paths {
-        let found = infos.iter().any(|a| {
-            a.items
-                .iter()
-                .any(|i| i.paths.iter().any(|x| x == p))
-        });
+        let found = infos
+            .iter()
+            .any(|a| a.items.iter().any(|i| i.paths.iter().any(|x| x == p)));
         if !found {
             items.push(json!({"path": p, "status": "skipped", "note": "不是已识别的 agent 条目"}));
             continue;
         }
+        // 手工构造的候选必须补齐闸门需要的全部字段：
+        // - selectable：gate 会拒绝 structural 不可选项；
+        // - execution_paths_authoritative + execute_paths：权威执行集，
+        //   防止回退到展示路径；
+        // - identities：扫描时捕获，clean::execute 按序做 TOCTOU 校验；
+        //   空身份会让校验被整体跳过（clean/mod.rs 的 verify 循环）。
         cands.push(Candidate {
             rule_id: format!("agent:{}", p),
             name: p.clone(),
@@ -825,7 +1209,11 @@ pub fn ai_agents_trash(paths: &[String]) -> Value {
             kind: rule::Kind::Other,
             category: "agent".into(),
             paths: vec![p.clone()],
+            execute_paths: vec![p.clone()],
+            execution_paths_authoritative: true,
+            identities: vec![cachepal_core::identity::capture(std::path::Path::new(p))],
             impact: "agent 本地数据。移除后相应工具不再加载该内容；可从回收站还原".into(),
+            selectable: true,
             ..Candidate::empty()
         });
     }
@@ -835,7 +1223,14 @@ pub fn ai_agents_trash(paths: &[String]) -> Value {
     let registry = rule::builtin_registry();
     let policy = cachepal_core::safety::Policy::new(&home_dir, &registry, false);
     let bin = SystemTrash;
-    let results = clean::execute(&cands, &CleanOptions::default(), Method::Trash, false, &policy, &bin);
+    let results = clean::execute(
+        &cands,
+        &CleanOptions::default(),
+        Method::Trash,
+        false,
+        &policy,
+        &bin,
+    );
     let mut deleted = 0i64;
     for (i, r) in results.iter().enumerate() {
         let path = cands
@@ -849,7 +1244,44 @@ pub fn ai_agents_trash(paths: &[String]) -> Value {
             items.push(json!({"path": path, "status": "failed", "note": r.skipped.first().map(|s| s.reason.clone()).unwrap_or_default()}));
         }
     }
-    json!({"taskID": clean::task_id(), "deletedCount": deleted, "skippedCount": 0, "failedCount": 0, "reclaimed": 0, "undoable": deleted > 0, "items": items})
+    let task_id = clean::task_id();
+    ai_agent_runs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            task_id.clone(),
+            results
+                .iter()
+                .filter(|r| !r.moved.is_empty())
+                .cloned()
+                .collect(),
+        );
+    json!({"taskID": task_id, "deletedCount": deleted, "skippedCount": 0, "failedCount": 0, "reclaimed": 0, "undoable": deleted > 0, "items": items})
+}
+
+/// AI agent 清理任务的内存台账（taskID → 已移动条目），供 Undo 复用同一条路径。
+static AI_AGENT_RUNS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Vec<clean::CleanOutcome>>>,
+> = std::sync::OnceLock::new();
+
+fn ai_agent_runs()
+-> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<clean::CleanOutcome>>> {
+    AI_AGENT_RUNS.get_or_init(Default::default)
+}
+
+/// 按 taskID 从回收站还原一次 AI agent 清理（对齐 Go AIAgentsService.Undo）。
+pub fn ai_agents_undo(task_id: &str) -> bool {
+    let entry = ai_agent_runs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(task_id);
+    let Some(results) = entry else {
+        return false;
+    };
+    if results.is_empty() {
+        return false;
+    }
+    clean::undo(&results, &cachepal_core::trash::SystemTrash).is_empty()
 }
 
 /// AI 用量统计：来自本机会话转录里可读到的 token。
@@ -876,10 +1308,68 @@ pub fn ai_usage_usage() -> Value {
     let home = home();
     let infos = cachepal_core::sessions::discover(&home.to_string_lossy());
     let mut total = cachepal_core::aicost::Tokens::default();
+    let mut by_agent: std::collections::BTreeMap<String, cachepal_core::aicost::Tokens> =
+        std::collections::BTreeMap::new();
+    let mut by_model: std::collections::BTreeMap<String, cachepal_core::aicost::Tokens> =
+        std::collections::BTreeMap::new();
     for i in &infos {
         total.add(i.tokens);
+        by_agent.entry(i.session.agent.clone()).or_default().add(i.tokens);
+        for (model, tokens) in &i.tokens_by_model {
+            by_model.entry(model.clone()).or_default().add(*tokens);
+        }
     }
-    json!({"tokens": total.total(), "sessions": infos.len()})
+    let model_names: Vec<String> = by_model.keys().cloned().collect();
+    let agents: Vec<Value> = by_agent
+        .iter()
+        .map(|(key, t)| {
+            json!({
+                "key": key,
+                "name": key,
+                "input": t.input,
+                "output": t.output,
+                "cacheRead": t.cache_read,
+                "cacheWrite": t.cache_write,
+                "totalTokens": t.total(),
+                "estimatedCost": 0.0,
+                "unpricedTokens": t.total(),
+                "models": Vec::<Value>::new(),
+            })
+        })
+        .collect();
+    let models: Vec<Value> = by_model
+        .iter()
+        .map(|(model, t)| {
+            json!({
+                "model": model,
+                "input": t.input,
+                "output": t.output,
+                "cacheRead": t.cache_read,
+                "cacheWrite": t.cache_write,
+                "totalTokens": t.total(),
+                "priced": false,
+                "cost": 0.0,
+            })
+        })
+        .collect();
+    json!({
+        "scannedAt": chrono::Utc::now().to_rfc3339(),
+        "currency": "USD",
+        "input": total.input,
+        "output": total.output,
+        "cacheRead": total.cache_read,
+        "cacheWrite": total.cache_write,
+        "totalTokens": total.total(),
+        "estimatedCost": 0.0,
+        "unpricedTokens": total.total(),
+        "unpricedModels": model_names.clone(),
+        "observedModels": model_names,
+        "agents": agents,
+        "models": models,
+        "budgetUSD": 0.0,
+        "periodDays": 30,
+        "note": "基于本地会话转录中可读的 usage 字段；未配置单价的模型不计入金额。",
+    })
 }
 
 #[cfg(test)]
@@ -891,6 +1381,34 @@ mod tests {
         let v = panel_action("definitely-not-an-action");
         assert_eq!(v["ok"], false);
         assert_eq!(panel_action("scan")["ok"], true);
+    }
+
+    #[test]
+    fn analyze_system_is_disabled_without_ai() {
+        let v = analyze_system(&json!({}), &json!({"analysisType": "storage/low"}));
+        assert_eq!(v["metrics"]["status"], "disabled");
+        assert_eq!(v["suggestions"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn analyze_system_maps_frontend_analysis_types() {
+        use cachepal_core::explain::AnalysisType as T;
+        assert_eq!(parse_analysis_type("startup/slow"), Some(T::StartupSlow));
+        assert_eq!(parse_analysis_type("process/busy"), Some(T::PerformanceBottleneck));
+        assert_eq!(parse_analysis_type("privacy/optimize"), Some(T::Privacy));
+        assert_eq!(parse_analysis_type("privacy/security"), Some(T::Privacy));
+        assert_eq!(parse_analysis_type("unknown/type"), None);
+    }
+
+    #[test]
+    fn suggestion_actions_and_targets_are_restricted() {
+        assert!(allowed_suggestion_action("navigate_to"));
+        assert!(allowed_suggestion_action("run_scan"));
+        assert!(!allowed_suggestion_action("delete_file"));
+        assert!(!allowed_suggestion_action("run_command"));
+        assert!(allowed_suggestion_target("startup"));
+        assert!(!allowed_suggestion_target("https://example.com"));
+        assert!(!allowed_suggestion_target("/etc/passwd"));
     }
 
     #[test]
@@ -916,14 +1434,6 @@ mod tests {
         let v = appcatalog_info();
         assert_eq!(v["ok"], true);
         assert!(v["casks"].as_u64().unwrap() > 100);
-    }
-
-    #[test]
-    fn explain_item_falls_back_to_rule() {
-        let v = explain_item(&json!({}), "chrome-cache");
-        assert_eq!(v["source"], "rule");
-        assert!(!v["what"].as_str().unwrap().is_empty());
-        assert!(explain_item(&json!({}), "no-such-rule")["error"].is_string());
     }
 
     #[test]

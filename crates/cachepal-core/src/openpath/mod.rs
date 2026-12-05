@@ -99,7 +99,10 @@ pub fn open(path: &str, kind: Kind) -> Result<(), String> {
             return start_detached(&bin, &[target.to_string_lossy().into_owned()]);
         }
         if let Ok(bin) = crate::executil::lookup("gio") {
-            return start_detached(&bin, &["open".into(), target.to_string_lossy().into_owned()]);
+            return start_detached(
+                &bin,
+                &["open".into(), target.to_string_lossy().into_owned()],
+            );
         }
         Err("系统中找不到 xdg-open 或 gio，无法打开文件管理器".into())
     }

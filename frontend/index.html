@@ -5,9 +5,103 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CachePal</title>
+    <!-- 首帧样式与启动骨架内联在 head 里：WebView 一拿到 HTML 就能绘制，
+         不必等 React 与主 CSS 加载，从而消除启动初期的黑屏与空白帧。
+         颜色与 globals.css 的 --bg/--text 主题一致（浅色为启动默认主题）。 -->
+    <style>
+      :root {
+        color-scheme: light;
+        --boot-bg: #f6f5f2;
+        --boot-text: #1c1b19;
+        --boot-muted: #8a867e;
+        --boot-accent: #e8722d;
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --boot-bg: #0d0f12;
+        --boot-text: #f2f1ee;
+        --boot-muted: #9a968e;
+      }
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: var(--boot-bg);
+        color: var(--boot-text);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      /* 启动骨架：与 StartupSplash 同一视觉，React 挂载后由组件接管并淡出。 */
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: var(--boot-bg);
+      }
+      #boot-splash .boot-mark {
+        display: block;
+        width: 88px;
+        height: 88px;
+        border-radius: 20%;
+        box-shadow: 0 10px 30px -12px rgba(232, 114, 45, 0.55);
+        animation: boot-breathe 2.4s ease-in-out infinite;
+      }
+      #boot-splash .boot-title {
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      #boot-splash .boot-sub {
+        font-size: 13px;
+        color: var(--boot-muted);
+      }
+      @keyframes boot-breathe {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        50% {
+          transform: scale(1.04);
+          opacity: 0.9;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash .boot-mark {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <svg class="boot-mark" viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="boot-brand-gradient" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#f59a3e" />
+              <stop offset="1" stop-color="#e8720c" />
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="112" fill="url(#boot-brand-gradient)" />
+          <path d="M 346 363.3 A 140 140 0 1 1 346 148.7" fill="none" stroke="#fff" stroke-width="72" stroke-linecap="round" />
+          <rect x="181" y="196" width="150" height="28" rx="14" fill="#fff" />
+          <rect x="197" y="242" width="118" height="28" rx="14" fill="#fff" opacity=".62" />
+          <rect x="213" y="288" width="86" height="28" rx="14" fill="#fff" opacity=".32" />
+          <path d="M 398 226 C 402 246 406 250 426 256 C 406 262 402 266 398 286 C 394 266 390 262 370 256 C 390 250 394 246 398 226 Z" fill="#fff" />
+        </svg>
+        <div class="boot-title">CachePal</div>
+        <div class="boot-sub">AI 缓存管家</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

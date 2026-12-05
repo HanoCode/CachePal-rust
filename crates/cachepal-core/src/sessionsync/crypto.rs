@@ -2,10 +2,10 @@
 //! 头部 magic 8 字节 + 盐 16 字节；PBKDF2-SHA256 600000 轮派生密钥。
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
-use std::io::Read as _;
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::io::Read as _;
 
 pub const MAGIC: &[u8; 8] = b"CPSYNC1\x01";
 pub const CHUNK_SIZE: usize = 4 << 20;

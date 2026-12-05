@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { SizeText } from "@/components/SizeText";
 import { ToolEmptyState } from "@/components/FileScanIntro";
 import { ToolPageShell, toolRowBase } from "@/components/ToolPageShell";
@@ -250,6 +251,25 @@ export function PrivacyView() {
             )}
           </div>
         </div>
+
+        {scan && (
+          <div className="mx-5 mb-4">
+            <AIAnalysisCard
+              mode="result"
+              domain="privacy"
+              scanResult={scan}
+              compact
+              onAdvice={(advice) => {
+                // 查看/定位：按条目 id 勾选对应可清理项，让清单立即可见。
+                if (advice.action === "show_details" || advice.action === "navigate_to") {
+                  setSelected((prev) => new Set(prev).add(advice.target));
+                } else if (advice.action === "run_scan") {
+                  void load();
+                }
+              }}
+            />
+          </div>
+        )}
 
         {loading && !scan ? (
           <ScanState

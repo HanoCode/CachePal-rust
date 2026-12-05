@@ -8,8 +8,8 @@
 //! 《复刻差异说明》登记）。
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +144,8 @@ pub struct MachineInfo {
     pub disk_free: i64,
     #[serde(rename = "smartStatus")]
     pub smart_status: String,
+    #[serde(rename = "gpuName")]
+    pub gpu_name: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -224,7 +226,104 @@ fn run_tool(name: &str, args: &[&str]) -> Option<String> {
     None
 }
 
-/// 读取内存分布（macOS `vm_stat` + `sysctl`）。
+/// 原生整机 VM 计数（macOS `host_statistics64`），单位字节。
+///
+/// 走 mach 调用而不是 `vm_stat` 子进程：概览页每 2 秒采一次，起进程本身就是
+/// 启动期与运行期的开销来源。
+#[cfg(target_os = "macos")]
+fn read_vm_counters() -> Option<RawVmCounters> {
+    use std::mem::MaybeUninit;
+    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
+    unsafe extern "C" {
+        fn mach_host_self() -> libc::mach_port_t;
+    }
+    // host 端口常驻复用；首次取用时 +1，不释放，进程期内有效。
+    let host = *HOST.get_or_init(|| unsafe { mach_host_self() });
+    let mut counters = MaybeUninit::<libc::vm_statistics64>::zeroed();
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    let status = unsafe {
+        libc::host_statistics64(
+            host,
+            libc::HOST_VM_INFO64,
+            counters.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    if status != libc::KERN_SUCCESS || count != libc::HOST_VM_INFO64_COUNT || page_size <= 0 {
+        return None;
+    }
+    let c = unsafe { counters.assume_init() };
+    let page = |n: libc::natural_t| u64::from(n) * page_size as u64;
+    Some(RawVmCounters {
+        // 压缩器占用的页是已压缩的物理页；compressor_page_count 才是其原始大小，
+        // 展示「压缩内存」用后者更贴近活动监视器。
+        wired: page(c.wire_count),
+        compressed: u64::from(c.compressor_page_count) * page_size as u64,
+        active_anon: page(c.active_count),
+        inactive_anon: page(c.inactive_count),
+        file_backed: page(c.external_page_count),
+        // speculative（推测预读）页已计入 free_count，无需单独相减。
+        free: page(c.free_count),
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_vm_counters() -> Option<RawVmCounters> {
+    None
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct RawVmCounters {
+    wired: u64,
+    compressed: u64,
+    active_anon: u64,
+    inactive_anon: u64,
+    file_backed: u64,
+    free: u64,
+}
+
+/// 原生内存压力级别：1 正常 / 2 警告 / 4 严重；读不到返回 None。
+#[cfg(target_os = "macos")]
+fn read_memory_pressure() -> Option<u64> {
+    use std::ffi::CString;
+    let name = match CString::new("kern.memorystatus_vm_pressure_level") {
+        Ok(s) => s,
+        Err(_) => return None,
+    };
+    let mut level: u32 = 0;
+    let mut size = std::mem::size_of_val(&level);
+    let status = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut level as *mut u32).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 || size != std::mem::size_of::<u32>() {
+        return None;
+    }
+    // XNU 对外导出的只是 dispatch 标志位，不是内部 0–4 枚举。
+    match level {
+        1 => Some(1),
+        2 => Some(2),
+        4 => Some(4),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_memory_pressure() -> Option<u64> {
+    None
+}
+
+/// 读取内存分布。
+///
+/// 「已用」按总量反推：`总量 − (空闲页 + 文件缓存页)`，即所有非文件支撑的物理页，
+/// 包含 inactive 匿名页。只累加 wired+compressed+active 会漏掉大量仍在应用名下的
+/// inactive 页，导致 16 GB 机器只报 2 GB 已用（约 13%）这种明显偏低的读数。
 pub fn read_memory() -> MemoryStatus {
     let mut m = MemoryStatus {
         pressure: 1,
@@ -234,103 +333,169 @@ pub fn read_memory() -> MemoryStatus {
         return m;
     };
     m.total = total.trim().parse().unwrap_or(0);
-    let Some(stat) = run_tool("vm_stat", &[]) else {
+
+    if let Some(vm) = read_vm_counters() {
+        m.wired = vm.wired;
+        m.compressed = vm.compressed;
+        m.app = vm.active_anon + vm.inactive_anon;
+        m.cached = vm.file_backed;
+        if m.total > 0 {
+            let reclaimable = vm.free.saturating_add(vm.file_backed);
+            m.used = m.total.saturating_sub(reclaimable).min(m.total);
+        }
+    } else {
+        // 非 macOS 或 mach 调用失败：不伪造，保持 0。
         return m;
-    };
-    let mut page_size: u64 = 4096;
-    let mut values: HashMap<String, u64> = HashMap::new();
-    for line in stat.lines() {
-        if let Some(rest) = line.strip_prefix("Mach Virtual Memory Statistics:") {
-            let _ = rest;
-            continue;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim().trim_end_matches('.').to_ascii_lowercase();
-            let num: u64 = v
-                .trim()
-                .trim_end_matches('.')
-                .chars()
-                .filter(|c| c.is_ascii_digit())
-                .collect::<String>()
-                .parse()
-                .unwrap_or(0);
-            if key == "page size of" {
-                page_size = num.max(1);
-            }
-            values.insert(key, num);
-        }
     }
-    let page = |k: &str| values.get(k).copied().unwrap_or(0) * page_size;
-    m.wired = page("pages wired down");
-    m.compressed = page("pages occupied by compressor");
-    m.app = page("pages occupied by application");
-    m.cached = page("file-backed pages");
-    m.used = m.wired + m.compressed + m.app;
+
     if let Some(swap) = run_tool("sysctl", &["-n", "vm.swapusage"]) {
         // "total = 2048.00M  used = 512.00M  free = ..."
         for part in swap.split_whitespace() {
             if let Some(v) = part.strip_prefix("total")
-                && let Ok(n) = v.trim_start_matches("= ").trim_end_matches('M').parse::<f64>()
+                && let Ok(n) = v
+                    .trim_start_matches("= ")
+                    .trim_end_matches('M')
+                    .parse::<f64>()
             {
                 m.swap_total = (n * 1024.0 * 1024.0) as u64;
             }
             if let Some(v) = part.strip_prefix("used")
-                && let Ok(n) = v.trim_start_matches("= ").trim_end_matches('M').parse::<f64>()
+                && let Ok(n) = v
+                    .trim_start_matches("= ")
+                    .trim_end_matches('M')
+                    .parse::<f64>()
             {
                 m.swap_used = (n * 1024.0 * 1024.0) as u64;
             }
         }
     }
-    // 内存压力：系统报告时用系统值，否则按已用比例推导。
-    if let Some(p) = run_tool("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"]) {
-        let level = p.trim().to_ascii_lowercase();
-        m.pressure = match level.as_str() {
-            "normal" => 1,
-            "warn" | "warning" => 2,
-            "critical" => 4,
-            _ => 1,
-        };
-    } else if m.total > 0 {
+
+    // 内存压力：读原生 dispatch 级别（1 正常 / 2 警告 / 4 严重），
+    // 读不到时按已用比例推导。
+    m.pressure = read_memory_pressure().unwrap_or_else(|| {
+        if m.total == 0 {
+            return 1;
+        }
         let ratio = m.used as f64 / m.total as f64;
-        m.pressure = if ratio > 0.9 {
+        if ratio > 0.9 {
             4
         } else if ratio > 0.75 {
             2
         } else {
             1
-        };
-    }
+        }
+    });
     m
 }
 
 /// 读取 CPU 使用率与负载（`ps` 汇总 + `sysctl` 负载）。
+/// Mach 累计 CPU tick（user + system + nice = busy，idle 单独计）。
+///
+/// 这是整机口径：`host_statistics` 返回的是所有处理器的 tick 累加，
+/// 因此 busy/(busy+idle) 直接就是整机利用率，不需要再除以核数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuTicks {
+    pub busy: u64,
+    pub idle: u64,
+}
+
+/// 读一次累计 CPU tick。读不到时返回 None（上层保持「不可用」，不伪造 0）。
+#[cfg(target_os = "macos")]
+pub fn read_cpu_ticks() -> Option<CpuTicks> {
+    use std::mem::MaybeUninit;
+    unsafe extern "C" {
+        fn mach_host_self() -> libc::mach_port_t;
+        fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> libc::kern_return_t;
+        static mach_task_self_: libc::mach_port_t;
+    }
+    unsafe {
+        let port = mach_host_self();
+        // mach_host_self 会 +1 引用计数，用完必须释放，否则常驻采样会泄漏端口名。
+        let mut value = MaybeUninit::<libc::host_cpu_load_info>::zeroed();
+        let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+        let result = libc::host_statistics(
+            port,
+            libc::HOST_CPU_LOAD_INFO,
+            value.as_mut_ptr().cast(),
+            &mut count,
+        );
+        mach_port_deallocate(mach_task_self_, port);
+        if result != libc::KERN_SUCCESS || count != libc::HOST_CPU_LOAD_INFO_COUNT {
+            return None;
+        }
+        let ticks = value.assume_init().cpu_ticks;
+        let tick = |state: i32| u64::from(ticks[state as usize]);
+        Some(CpuTicks {
+            busy: tick(libc::CPU_STATE_USER) + tick(libc::CPU_STATE_SYSTEM) + tick(libc::CPU_STATE_NICE),
+            idle: tick(libc::CPU_STATE_IDLE),
+        })
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn read_cpu_ticks() -> Option<CpuTicks> {
+    None
+}
+
+/// 两个累计快照之间的整机 CPU 利用率百分比。
+///
+/// 首个快照没有基准，返回 None —— 调用方必须先缓存一次再差分，
+/// 绝不能把未初始化区间当作 idle 发布成 0%。
+pub fn cpu_usage_between(prev: CpuTicks, cur: CpuTicks) -> Option<f64> {
+    let busy = cur.busy.checked_sub(prev.busy)?;
+    let idle = cur.idle.checked_sub(prev.idle)?;
+    let total = busy + idle;
+    if total == 0 {
+        return None;
+    }
+    Some(clamp_pct(busy as f64 / total as f64 * 100.0))
+}
+
+/// 上一次的 tick 快照。`read_cpu()` 被按 2 秒节奏调用，这里保留基准做差分；
+/// 超过 [`CPU_BASELINE_TTL`] 的旧基准作废，避免休眠唤醒后拿到一段超长区间。
+static CPU_BASELINE: OnceLock<Mutex<Option<(Instant, CpuTicks)>>> = OnceLock::new();
+const CPU_BASELINE_TTL: Duration = Duration::from_secs(30);
+
+fn sample_cpu_usage() -> Option<f64> {
+    let cur = read_cpu_ticks()?;
+    let now = Instant::now();
+    let slot = CPU_BASELINE.get_or_init(Default::default);
+    let mut guard = slot.lock().ok()?;
+    let usage = guard.as_ref().and_then(|(at, prev)| {
+        (now.duration_since(*at) <= CPU_BASELINE_TTL)
+            .then(|| cpu_usage_between(*prev, cur))
+            .flatten()
+    });
+    *guard = Some((now, cur));
+    usage
+}
+
+/// 读负载均值（macOS: vm.loadavg；负载不是用量，只作参考展示）。
+fn read_load() -> (f64, f64, f64) {
+    let Some(out) = run_tool("sysctl", &["-n", "vm.loadavg"]) else {
+        return (0.0, 0.0, 0.0);
+    };
+    let parts: Vec<f64> = out
+        .split_whitespace()
+        .filter_map(|s| s.trim_end_matches(',').parse().ok())
+        .collect();
+    if parts.len() >= 3 {
+        (parts[0], parts[1], parts[2])
+    } else {
+        (0.0, 0.0, 0.0)
+    }
+}
+
 pub fn read_cpu() -> CpuStatus {
-    let mut c = CpuStatus::default();
-    if let Some(out) = run_tool("ps", &["-A", "-o", "%cpu"]) {
-        let mut sum = 0.0f64;
-        let mut count = 0usize;
-        for line in out.lines().skip(1) {
-            if let Ok(v) = line.trim().parse::<f64>() {
-                sum += v;
-                count += 1;
-            }
-        }
-        if count > 0 {
-            c.usage = clamp_pct(sum / count as f64);
-        }
+    let (load1, load5, load15) = read_load();
+    CpuStatus {
+        // 首帧没有差分基准：usage 保持 0，但 load 已可用，
+        // 下一次采样（常驻监控 2 秒后）就能给出真实整机利用率。
+        usage: sample_cpu_usage().unwrap_or(0.0),
+        load1,
+        load5,
+        load15,
     }
-    if let Some(out) = run_tool("sysctl", &["-n", "vm.loadavg"]) {
-        let parts: Vec<f64> = out
-            .split_whitespace()
-            .filter_map(|s| s.trim_end_matches(',').parse().ok())
-            .collect();
-        if parts.len() >= 3 {
-            c.load1 = parts[0];
-            c.load5 = parts[1];
-            c.load15 = parts[2];
-        }
-    }
-    c
 }
 
 /// 读取启动盘容量快照。
@@ -381,7 +546,28 @@ pub fn read_battery() -> Option<BatteryStatus> {
 }
 
 /// 读取机器信息（sysctl / uname）。
+///
+/// 硬件信息在一次运行内基本不变，但它要 fork 近十个子进程；概览页每 5 秒轮询，
+/// 全量重读会持续产生子进程开销，因此这里做短 TTL 缓存。
 pub fn read_machine_info() -> MachineInfo {
+    static CACHE: OnceLock<Mutex<Option<(Instant, MachineInfo)>>> = OnceLock::new();
+    const TTL: Duration = Duration::from_secs(60);
+
+    let cache = CACHE.get_or_init(Default::default);
+    if let Ok(guard) = cache.lock()
+        && let Some((at, info)) = guard.as_ref()
+        && at.elapsed() <= TTL
+    {
+        return info.clone();
+    }
+    let info = read_machine_info_uncached();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), info.clone()));
+    }
+    info
+}
+
+fn read_machine_info_uncached() -> MachineInfo {
     let mut info = MachineInfo::default();
     let sysctl = |key: &str| run_tool("sysctl", &["-n", key]).map(|v| v.trim().to_string());
     info.model = sysctl("hw.model").unwrap_or_default();
@@ -412,6 +598,7 @@ pub fn read_machine_info() -> MachineInfo {
     info.disk_total = disk.total;
     info.disk_free = disk.free;
     info.smart_status = "Unknown".into();
+    info.gpu_name = live_gpu_name();
     info
 }
 
@@ -437,13 +624,57 @@ fn clamp_pct(v: f64) -> f64 {
     v.clamp(0.0, 100.0)
 }
 
+/// 常驻采样写入的机器级实时读数缓存。读不到常驻采样时仍退回 -1 占位，不伪造。
+static LIVE_MACHINE: OnceLock<Mutex<Option<(Instant, MachineSample)>>> = OnceLock::new();
+static LIVE_GPU_NAME: OnceLock<Mutex<Option<(Instant, String)>>> = OnceLock::new();
+const LIVE_MACHINE_TTL: Duration = Duration::from_secs(15);
+
+fn live_machine() -> Option<MachineSample> {
+    LIVE_MACHINE
+        .get_or_init(Default::default)
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard.as_ref().and_then(|(at, value)| {
+                (at.elapsed() <= LIVE_MACHINE_TTL).then(|| value.clone())
+            })
+        })
+}
+
+/// 由常驻采样器发布机器级实时读数；只接受新鲜值，过期自动失效。
+pub fn publish_machine_sample(value: MachineSample) {
+    if let Ok(mut guard) = LIVE_MACHINE.get_or_init(Default::default).lock() {
+        *guard = Some((Instant::now(), value));
+    }
+}
+
+/// 由常驻采样器发布 GPU 名称，供硬件信息只读展示。
+pub fn publish_gpu_name(name: String) {
+    if let Ok(mut guard) = LIVE_GPU_NAME.get_or_init(Default::default).lock() {
+        *guard = Some((Instant::now(), name));
+    }
+}
+
+fn live_gpu_name() -> String {
+    LIVE_GPU_NAME
+        .get_or_init(Default::default)
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .and_then(|(at, value)| (at.elapsed() <= LIVE_MACHINE_TTL).then(|| value.clone()))
+        })
+        .unwrap_or_default()
+}
+
 /// 一次完整读数，供首页与菜单栏共用。
 pub fn read_sample() -> Sample {
     let memory = read_memory();
     let cpu = read_cpu();
     let disk = read_disk("/");
     let battery = read_battery();
-    let machine = Some(new_machine_sample());
+    let machine = Some(live_machine().unwrap_or_else(new_machine_sample));
     let mut sample = Sample {
         memory,
         cpu,
@@ -599,5 +830,28 @@ mod tests {
         s.tick();
         s.tick();
         assert!(s.history().len() <= 2);
+    }
+
+    #[test]
+    fn published_machine_sample_is_used_and_gpu_name_is_exposed() {
+        publish_gpu_name("Apple M1 Pro".into());
+        let live = MachineSample {
+            chip_temp: 51.0,
+            gpu: 12.0,
+            net_down: 2048.0,
+            disk_read: 4096.0,
+            ..new_machine_sample()
+        };
+        publish_machine_sample(live);
+        let sample = read_sample();
+        let machine = sample.machine.expect("machine sample must exist");
+        assert_eq!(machine.chip_temp, 51.0);
+        assert_eq!(machine.gpu, 12.0);
+        assert_eq!(machine.net_down, 2048.0);
+        assert_eq!(machine.disk_read, 4096.0);
+        assert_eq!(read_machine_info().gpu_name, "Apple M1 Pro");
+        // 清理缓存，避免污染同进程其它测试。
+        *LIVE_MACHINE.get_or_init(Default::default).lock().unwrap() = None;
+        *LIVE_GPU_NAME.get_or_init(Default::default).lock().unwrap() = None;
     }
 }

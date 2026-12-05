@@ -86,10 +86,7 @@ pub fn validate_https_url(raw: &str) -> Result<(), String> {
 /// 解析语义化版本（只比较三段数字，忽略前缀）。
 fn parse(v: &str) -> (u64, u64, u64) {
     let cleaned = v.trim().trim_start_matches('v');
-    let core = cleaned
-        .split(['-', '+'])
-        .next()
-        .unwrap_or(cleaned);
+    let core = cleaned.split(['-', '+']).next().unwrap_or(cleaned);
     let mut parts = core.split('.');
     let a = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let b = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -236,10 +233,7 @@ fn fetch_asset(
         .timeout(std::time::Duration::from_secs(600))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut resp = client
-        .get(&asset.url)
-        .send()
-        .map_err(|e| e.to_string())?;
+    let mut resp = client.get(&asset.url).send().map_err(|e| e.to_string())?;
     use std::io::Read as _;
     if resp.status() != reqwest::StatusCode::OK {
         return Err(format!("下载失败：{}", resp.status()));
@@ -293,10 +287,7 @@ pub fn verify_bundle_signature(app: &Path) -> Result<(), String> {
 
 /// 把新版本下载到可替换的位置，返回待安装路径。
 /// Windows 返回与当前 exe 同目录的 .new 文件；macOS 返回解压后的 CachePal.app。
-pub fn stage(
-    rel: &Release,
-    progress: impl FnMut(i64, i64),
-) -> Result<PathBuf, String> {
+pub fn stage(rel: &Release, progress: impl FnMut(i64, i64)) -> Result<PathBuf, String> {
     let name = asset_name();
     if name.is_empty() {
         return Err(ERR_NOT_SUPPORTED.into());

@@ -75,7 +75,9 @@ export function CacheHub({
   onOpenSettings: () => void;
 }) {
   const scrollRef = useScrollFade<HTMLDivElement>();
-  const { summary, startScan } = useScanStore();
+  // 细粒度订阅：整店订阅会让扫描进度每帧都触发整个结果列表重渲染。
+  const summary = useScanStore((s) => s.summary);
+  const startScan = useScanStore((s) => s.startScan);
   const scanning = useScanStore((s) => s.state === "scanning");
   const t = useT();
   const { selected, setRuleChecked } = useSelectionStore();

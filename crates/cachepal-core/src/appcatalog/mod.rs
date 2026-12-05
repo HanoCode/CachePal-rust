@@ -146,9 +146,7 @@ pub fn decode_catalog(raw: &[u8]) -> Result<Catalog, String> {
 pub fn builtin_catalog() -> Result<(Catalog, PackMeta), String> {
     let mut decoder = flate2::read::GzDecoder::new(BUILTIN_CATALOG_GZ);
     let mut raw = Vec::new();
-    decoder
-        .read_to_end(&mut raw)
-        .map_err(|e| e.to_string())?;
+    decoder.read_to_end(&mut raw).map_err(|e| e.to_string())?;
     let mut c = decode_catalog(&raw)?;
     clean_for_build(&mut c);
     let meta = meta_of(&c, "builtin", "");
@@ -188,9 +186,7 @@ pub fn current_status() -> PackStatus {
 /// 安装远程包（校验 SHA-256 后生效）。
 pub fn set_remote_pack(raw: &[u8], expected_sha256: &str) -> Result<PackMeta, String> {
     let sum = sha256_hex(raw);
-    if !expected_sha256.trim().is_empty()
-        && !expected_sha256.trim().eq_ignore_ascii_case(&sum)
-    {
+    if !expected_sha256.trim().is_empty() && !expected_sha256.trim().eq_ignore_ascii_case(&sum) {
         return Err("remote pack sha256 mismatch".into());
     }
     let mut c = decode_catalog(raw)?;
@@ -299,13 +295,32 @@ const USER_DOC_DIRS: &[&str] = &[
 
 /// 过于通用的路径末段：不可能唯一指向某个应用。
 const GENERIC_ZAP_NAMES: &[&str] = &[
-    "cache", "caches", "logs", "log",
-    "temp", "tmp", "library", "preferences",
-    "application support", "containers", "config",
-    "data", "settings", "themes", "plugins",
-    "extensions", "backup", "backups", "update",
-    "updates", "crash", "crashes", "local storage",
-    "indexeddb", "webdata", "saved application state",
+    "cache",
+    "caches",
+    "logs",
+    "log",
+    "temp",
+    "tmp",
+    "library",
+    "preferences",
+    "application support",
+    "containers",
+    "config",
+    "data",
+    "settings",
+    "themes",
+    "plugins",
+    "extensions",
+    "backup",
+    "backups",
+    "update",
+    "updates",
+    "crash",
+    "crashes",
+    "local storage",
+    "indexeddb",
+    "webdata",
+    "saved application state",
 ];
 
 /// 归一化并校验一条上游声明的残留路径；空串表示不可入库。
@@ -361,9 +376,7 @@ pub fn clean_zap_path(raw: &str) -> String {
         return String::new();
     }
     // 只保留「文件或应用专属目录」：末段至少 4 个字符。
-    let stem = base
-        .trim_end_matches(".plist")
-        .trim_end_matches(".app");
+    let stem = base.trim_end_matches(".plist").trim_end_matches(".app");
     if stem.chars().count() < 4 {
         return String::new();
     }
@@ -405,7 +418,11 @@ pub fn find_by_id(id: &str) -> Option<(Kind, String)> {
     let cat = catalog_slot().read().ok()?.clone()?;
     let (c, _) = cat;
     let lower = id.trim().to_ascii_lowercase();
-    if let Some(cask) = c.casks.iter().find(|x| x.token.to_ascii_lowercase() == lower) {
+    if let Some(cask) = c
+        .casks
+        .iter()
+        .find(|x| x.token.to_ascii_lowercase() == lower)
+    {
         return Some((Kind::Cask, cask.name.clone()));
     }
     if let Some(w) = c.winget.iter().find(|x| x.id.to_ascii_lowercase() == lower) {
@@ -443,7 +460,10 @@ mod tests {
 
     #[test]
     fn zap_path_cleaning_rules() {
-        assert_eq!(clean_zap_path("~/Library/Caches/com.example.app"), "~/Library/Caches/com.example.app");
+        assert_eq!(
+            clean_zap_path("~/Library/Caches/com.example.app"),
+            "~/Library/Caches/com.example.app"
+        );
         // 相对路径丢弃。
         assert_eq!(clean_zap_path("relative/path"), "");
         // 通配符丢弃。
@@ -461,7 +481,10 @@ mod tests {
         // 层级过浅丢弃。
         assert_eq!(clean_zap_path("~/Library"), "");
         // 重复分隔符折叠、尾斜杠去掉。
-        assert_eq!(clean_zap_path("~/Library//Caches//com.example.app/"), "~/Library/Caches/com.example.app");
+        assert_eq!(
+            clean_zap_path("~/Library//Caches//com.example.app/"),
+            "~/Library/Caches/com.example.app"
+        );
     }
 
     #[test]

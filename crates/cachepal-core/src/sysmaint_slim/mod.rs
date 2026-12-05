@@ -124,6 +124,7 @@ struct AnalyzeState {
     running: bool,
     cancelled: bool,
     last: Option<WinSxSResult>,
+    token: Option<crate::scan::CancelToken>,
 }
 
 static ANALYZE: std::sync::OnceLock<Mutex<AnalyzeState>> = std::sync::OnceLock::new();
@@ -135,7 +136,7 @@ fn analyze_state() -> std::sync::MutexGuard<'static, AnalyzeState> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-/// 取消正在进行的 WinSxS 分析。
+/// 取消正在进行的 WinSxS 分析：置位令牌后由执行循环杀掉 DISM 子进程。
 pub fn cancel_winsxs_analyze() -> bool {
     let mut s = analyze_state();
     if !s.running {
@@ -143,11 +144,15 @@ pub fn cancel_winsxs_analyze() -> bool {
     }
     s.running = false;
     s.cancelled = true;
+    if let Some(token) = s.token.take() {
+        token.cancel();
+    }
     true
 }
 
 /// 非阻塞触发 DISM 只读分析；已有分析在跑时返回 false。
 pub fn start_winsxs_analyze(on_done: impl Fn(WinSxSResult) + Send + 'static) -> bool {
+    let token = crate::scan::CancelToken::new();
     {
         let mut s = analyze_state();
         if s.running {
@@ -155,34 +160,51 @@ pub fn start_winsxs_analyze(on_done: impl Fn(WinSxSResult) + Send + 'static) -> 
         }
         s.running = true;
         s.cancelled = false;
+        s.token = Some(token.clone());
     }
     std::thread::spawn(move || {
-        let result = run_dism_analyze();
+        let result = run_dism_analyze_with(&token);
+        let cancelled = token.is_cancelled();
         {
             let mut s = analyze_state();
             s.running = false;
-            s.last = Some(result.clone());
+            s.token = None;
+            if !cancelled {
+                s.last = Some(result.clone());
+            }
         }
-        on_done(result);
+        // 取消后不推结果，前端取消按钮自行复位进度。
+        if !cancelled {
+            on_done(result);
+        }
     });
     true
 }
 
 /// 执行 DISM 只读分析（不修改系统状态）。
-fn run_dism_analyze() -> WinSxSResult {
-    let Ok(out) = std::process::Command::new("Dism.exe")
-        .args(["/online", "/Cleanup-Image", "/AnalyzeComponentStore"])
-        .output()
-    else {
+/// 取消请求会在 10ms 轮询内杀掉 DISM 子进程。
+fn run_dism_analyze_with(cancel: &crate::scan::CancelToken) -> WinSxSResult {
+    let Ok(text) = crate::executil::run_cancellable(
+        "Dism.exe",
+        &["/online", "/Cleanup-Image", "/AnalyzeComponentStore"],
+        std::time::Duration::from_secs(120),
+        cancel,
+    ) else {
         return WinSxSResult {
             ok: false,
-            status_text: "无法执行 DISM 分析".into(),
-            error: "Dism.exe 不可用".into(),
+            status_text: if cancel.is_cancelled() {
+                "分析已取消".into()
+            } else {
+                "无法执行 DISM 分析".into()
+            },
+            error: if cancel.is_cancelled() {
+                String::new()
+            } else {
+                "Dism.exe 不可用".into()
+            },
             ..WinSxSResult::default()
         };
     };
-    let text = String::from_utf8_lossy(&out.stdout).to_string()
-        + &String::from_utf8_lossy(&out.stderr);
     let (status, size) = parse_analyze_output(&text);
     WinSxSResult {
         ok: true,
@@ -294,7 +316,12 @@ pub fn items() -> Vec<Item> {
         } else {
             "当前已关闭休眠，hiberfil.sys 不再占用系统盘空间".into()
         },
-        guide: if enabled { "powercfg /h off" } else { "powercfg /h on" }.into(),
+        guide: if enabled {
+            "powercfg /h off"
+        } else {
+            "powercfg /h on"
+        }
+        .into(),
         analyzing: false,
         vhds: Vec::new(),
     });
@@ -447,7 +474,8 @@ mod tests {
 
     #[test]
     fn parse_analyze_output_extracts_size() {
-        let out = "Windows Explorer Reported Size of Component Store : 5.00 GB\nActual Size : 3.50 GB\n";
+        let out =
+            "Windows Explorer Reported Size of Component Store : 5.00 GB\nActual Size : 3.50 GB\n";
         let (status, size) = parse_analyze_output(out);
         assert_eq!(size, (3.5 * 1024.0 * 1024.0 * 1024.0) as i64);
         assert!(status.contains("3.5 GB"));

@@ -51,9 +51,24 @@ fn schema_emits_single_json_document() {
         .filter_map(|c| c["name"].as_str().map(str::to_string))
         .collect();
     for expected in [
-        "scan", "plan", "clean", "history", "undo", "skills list", "skills trash", "large-files",
-        "dupes", "projects", "projects purge", "attribution", "rules list", "rules lint",
-        "rules stats", "schema", "mcp", "mcp config",
+        "scan",
+        "plan",
+        "clean",
+        "history",
+        "undo",
+        "skills list",
+        "skills trash",
+        "large-files",
+        "dupes",
+        "projects",
+        "projects purge",
+        "attribution",
+        "rules list",
+        "rules lint",
+        "rules stats",
+        "schema",
+        "mcp",
+        "mcp config",
     ] {
         assert!(names.contains(&expected.to_string()), "缺少命令 {expected}");
     }
@@ -115,7 +130,7 @@ fn mcp_serves_jsonrpc_over_stdio() {
     let first: Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(first["result"]["protocolVersion"], "2025-06-18");
     let second: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(second["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(second["result"]["tools"].as_array().unwrap().len(), 10);
     let third: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(third["result"]["isError"], false);
 }

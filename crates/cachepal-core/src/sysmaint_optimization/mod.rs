@@ -170,8 +170,24 @@ pub fn platform() -> &'static str {
 
 /// 只读扫描：按目录顺序返回设置项及其当前状态。
 pub fn scan() -> Vec<Item> {
+    scan_with(&crate::scan::CancelToken::default(), None)
+}
+
+/// 可取消版本：每个设置项检查取消并报告进度。
+pub fn scan_with(
+    cancel: &crate::scan::CancelToken,
+    progress: Option<&dyn Fn(usize, usize, &str)>,
+) -> Vec<Item> {
+    let defs = definitions();
+    let total = defs.len();
     let mut out = Vec::new();
-    for def in definitions() {
+    for (index, def) in defs.into_iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Vec::new();
+        }
+        if let Some(report) = progress {
+            report(index, total, &def.name);
+        }
         let mut item = Item {
             id: def.id.clone(),
             category: def.category,
@@ -205,6 +221,9 @@ pub fn scan() -> Vec<Item> {
             let _ = &mut item;
         }
         out.push(item);
+    }
+    if let Some(report) = progress {
+        report(total, total, "完成");
     }
     out
 }
@@ -259,18 +278,21 @@ fn read_value(spec: &SettingSpec) -> Option<Option<Value>> {
     let value = String::from_utf8_lossy(&out.stdout).trim().to_string();
     match spec.kind {
         ValueKind::Bool => {
-            if value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes") {
+            if value == "1"
+                || value.eq_ignore_ascii_case("true")
+                || value.eq_ignore_ascii_case("yes")
+            {
                 Some(Some(Value::Bool(true)))
-            } else if value == "0" || value.eq_ignore_ascii_case("false") || value.eq_ignore_ascii_case("no") {
+            } else if value == "0"
+                || value.eq_ignore_ascii_case("false")
+                || value.eq_ignore_ascii_case("no")
+            {
                 Some(Some(Value::Bool(false)))
             } else {
                 None
             }
         }
-        ValueKind::Int => value
-            .parse::<i64>()
-            .ok()
-            .map(|n| Some(Value::Int(n))),
+        ValueKind::Int => value.parse::<i64>().ok().map(|n| Some(Value::Int(n))),
         ValueKind::Text => Some(Some(Value::Text(value))),
     }
 }
@@ -327,7 +349,10 @@ mod tests {
         let before = ids.len();
         ids.dedup();
         assert_eq!(before, ids.len(), "定义 ID 必须唯一");
-        assert!(defs.iter().all(|d| !d.name.is_empty() && !d.description.is_empty()));
+        assert!(
+            defs.iter()
+                .all(|d| !d.name.is_empty() && !d.description.is_empty())
+        );
     }
 
     #[test]

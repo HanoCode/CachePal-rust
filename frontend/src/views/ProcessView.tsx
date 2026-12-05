@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, XCircle } from "lucide-react";
 import { Button } from "@/components/Button";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { EmptyState } from "@/components/EmptyState";
 import { Drawer } from "@/components/Drawer";
 import { BreadcrumbBack } from "@/components/BreadcrumbBack";
@@ -160,6 +161,31 @@ export function ProcessView() {
       {loading && items.length === 0 ? (
         <ScanState title={tt("正在读取进程清单")} description={tt("只读取当前用户的进程信息")} rows={8} />
       ) : (
+        <>
+      <div className="px-4 pt-3">
+        <AIAnalysisCard
+          mode="items"
+          domain="process"
+          items={items.map((p) => ({
+            id: String(p.pid),
+            name: p.name,
+            category: p.agent || p.appName || "process",
+            sizeBytes: p.rssBytes,
+            risk: p.agent ? "confirm" : "informational",
+            selectable: false,
+          }))}
+          compact
+          onAdvice={(advice) => {
+            if (advice.action === "show_details" || advice.action === "navigate_to") {
+              const p = items.find((x) => String(x.pid) === advice.target || x.name === advice.target);
+              if (p) setDetail(p);
+            } else if (advice.action === "run_scan") {
+              processSnapshot = null;
+              setRefreshToken((value) => value + 1);
+            }
+          }}
+        />
+      </div>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs text-text-muted">
@@ -221,6 +247,7 @@ export function ProcessView() {
           )}
         </tbody>
       </table>
+        </>
       )}
     </ToolPageShell>
     {/* agent 进程二次确认：guard 名单命中的进程在真实结束前必须过这一层。 */}

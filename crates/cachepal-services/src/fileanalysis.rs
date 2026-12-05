@@ -8,11 +8,11 @@ use cachepal_core::scan::Candidate;
 use cachepal_core::trash::{self, Trash};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use blake3;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub type EmitFn = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -205,48 +205,191 @@ fn file_info(meta: &std::fs::Metadata, path: &Path) -> FileInfo {
     }
 }
 
-fn collect_files(roots: &[String], token: &CancelToken) -> (Vec<FileInfo>, i64, bool) {
-    let mut files = Vec::new();
-    let mut skipped = 0;
-    let mut seen = HashSet::new();
-    let mut truncated = false;
+const PROGRESS_INTERVAL_MS: u128 = 100;
+
+#[allow(clippy::too_many_arguments)]
+fn emit_scan_progress(
+    emit: Option<&EmitFn>,
+    event: &str,
+    task: &str,
+    stage: &str,
+    current_path: &str,
+    files_scanned: i64,
+    bytes_scanned: i64,
+    last_emit: &mut Option<Instant>,
+    started: Instant,
+    force: bool,
+) {
+    let Some(emit) = emit else { return };
+    let now = Instant::now();
+    if !force
+        && last_emit.is_some_and(|last| now.duration_since(last).as_millis() < PROGRESS_INTERVAL_MS)
+    {
+        return;
+    }
+    *last_emit = Some(now);
+    emit(
+        event,
+        json!({
+            "taskId": task,
+            "stage": stage,
+            "currentPath": current_path,
+            "filesScanned": files_scanned,
+            "bytesScanned": bytes_scanned,
+            "elapsedMs": now.duration_since(started).as_millis() as u64,
+        }),
+    );
+}
+
+fn collect_files(
+    roots: &[String],
+    token: &CancelToken,
+    emit: Option<&EmitFn>,
+    event: &str,
+    task: &str,
+) -> (Vec<FileInfo>, i64, bool) {
+    struct Shared {
+        files: Vec<FileInfo>,
+        seen: HashSet<(u64, u64)>,
+        skipped: i64,
+        bytes_scanned: i64,
+        truncated: bool,
+    }
+
+    const FILE_LIMIT: usize = 200_000;
+    let started = Instant::now();
+    let last_emit = Mutex::new(None::<Instant>);
+
+    let mut skipped = 0i64;
+    let mut pending = VecDeque::new();
     for root in roots {
         if token.is_cancelled() {
             break;
         }
         let root = expand(root);
-        if !root.exists() {
+        if root.exists() {
+            pending.push_back(root);
+        } else {
             skipped += 1;
-            continue;
         }
-        for entry in walkdir::WalkDir::new(&root).follow_links(false).into_iter() {
-            if token.is_cancelled() {
-                break;
-            }
-            match entry {
-                Ok(e) => {
-                    if !e.file_type().is_file() {
+    }
+
+    let queue = Mutex::new(pending);
+    let shared = Mutex::new(Shared {
+        files: Vec::new(),
+        seen: HashSet::new(),
+        skipped: 0,
+        bytes_scanned: 0,
+        truncated: false,
+    });
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, 8);
+
+    // 目录级有界 worker：每个 worker 读一个目录，文件元数据在同批次内合并，
+    // 去重集合与结果只在合并时加锁，避免每个文件都争用全局状态。
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                if token.is_cancelled() {
+                    break;
+                }
+                let Some(dir) = queue.lock().ok().and_then(|mut q| q.pop_front()) else {
+                    break;
+                };
+
+                let mut local_files = Vec::new();
+                let mut local_dirs = Vec::new();
+                let mut local_skipped = 0i64;
+                let mut local_bytes = 0i64;
+                let entries = match std::fs::read_dir(&dir) {
+                    Ok(entries) => entries,
+                    Err(_) => {
+                        if let Ok(mut state) = shared.lock() {
+                            state.skipped += 1;
+                        }
                         continue;
                     }
-                    let Ok(meta) = e.metadata() else {
-                        skipped += 1;
+                };
+                for entry in entries.flatten() {
+                    if token.is_cancelled() {
+                        break;
+                    }
+                    let Ok(kind) = entry.file_type() else {
+                        local_skipped += 1;
+                        continue;
+                    };
+                    if kind.is_dir() {
+                        local_dirs.push(entry.path());
+                        continue;
+                    }
+                    if !kind.is_file() {
+                        continue;
+                    }
+                    let Ok(meta) = entry.metadata() else {
+                        local_skipped += 1;
                         continue;
                     };
                     let id = inode(&meta);
-                    if id != (0, 0) && !seen.insert(id) {
-                        continue;
-                    }
-                    if files.len() >= 200_000 {
-                        truncated = true;
-                        break;
-                    }
-                    files.push(file_info(&meta, e.path()));
+                    let info = file_info(&meta, &entry.path());
+                    local_bytes = local_bytes.saturating_add(info.size.max(0));
+                    local_files.push((id, info));
                 }
-                Err(_) => skipped += 1,
-            }
+
+                let (count, bytes) = {
+                    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    state.skipped += local_skipped;
+                    state.bytes_scanned = state.bytes_scanned.saturating_add(local_bytes);
+                    for (id, info) in local_files {
+                        if state.files.len() >= FILE_LIMIT {
+                            state.truncated = true;
+                            break;
+                        }
+                        if id != (0, 0) && !state.seen.insert(id) {
+                            continue;
+                        }
+                        state.files.push(info);
+                    }
+                    (state.files.len() as i64, state.bytes_scanned)
+                };
+                if let Some(emit) = emit {
+                    let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
+                    emit_scan_progress(
+                        Some(emit),
+                        event,
+                        task,
+                        "analyzing",
+                        &dir.to_string_lossy(),
+                        count,
+                        bytes,
+                        &mut last,
+                        started,
+                        false,
+                    );
+                }
+                if let Ok(mut q) = queue.lock() {
+                    q.extend(local_dirs);
+                }
+            });
         }
-    }
-    (files, skipped, truncated)
+    });
+
+    let state = shared.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
+    emit_scan_progress(
+        emit,
+        event,
+        task,
+        "analyzing",
+        "",
+        state.files.len() as i64,
+        state.bytes_scanned,
+        &mut last,
+        started,
+        true,
+    );
+    (state.files, skipped + state.skipped, state.truncated)
 }
 
 fn large_json(task: &str, scan: &LargeScan, min_bytes: i64) -> Value {
@@ -280,7 +423,7 @@ fn dup_json(task: &str, scan: &DupScan, offset: usize, limit: usize) -> Value {
 
 fn hash_file(path: &Path) -> Option<String> {
     let mut input = std::io::BufReader::new(std::fs::File::open(path).ok()?);
-    let mut hash = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
         let n = match std::io::Read::read(&mut input, &mut buffer) {
@@ -290,15 +433,15 @@ fn hash_file(path: &Path) -> Option<String> {
         if n == 0 {
             break;
         }
-        hash.update(&buffer[..n]);
+        hasher.update(&buffer[..n]);
     }
-    Some(format!("{:x}", hash.finalize()))
+    Some(hasher.finalize().to_hex().to_string())
 }
 
 const SAMPLE_BYTES: usize = 16 * 1024;
 const MAX_HASH_WORKERS: usize = 4;
 const MAX_HASH_CACHE_ENTRIES: usize = 100_000;
-const HASH_CACHE_VERSION: u32 = 1;
+const HASH_CACHE_VERSION: u32 = 2;
 
 fn sample_hash(path: &Path) -> Option<String> {
     use std::io::Read;
@@ -312,9 +455,9 @@ fn sample_hash(path: &Path) -> Option<String> {
             Err(_) => return None,
         }
     }
-    let mut hash = Sha256::new();
-    hash.update(&buf[..filled]);
-    Some(format!("{:x}", hash.finalize()))
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&buf[..filled]);
+    Some(hasher.finalize().to_hex().to_string())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -397,10 +540,7 @@ fn shared_hint_for(members: &[FileInfo]) -> (String, Vec<i64>) {
         .collect();
     let known = usages.len() == members.len();
     if !known {
-        return (
-            "unknown".into(),
-            members.iter().map(|m| m.size).collect(),
-        );
+        return ("unknown".into(), members.iter().map(|m| m.size).collect());
     }
     let mut inodes = HashSet::new();
     for u in &usages {
@@ -458,6 +598,8 @@ fn build_duplicates(
     let mut cache = HashCache::load(data_dir);
     let mut groups = Vec::new();
     let mut hashed = 0;
+    let hash_started = Instant::now();
+    let mut hash_last_emit: Option<Instant> = None;
     for (size, mut entries) in by_size {
         if entries.len() < 2 || token.is_cancelled() {
             continue;
@@ -482,22 +624,23 @@ fn build_duplicates(
                     .collect()
             } else {
                 let next = std::sync::atomic::AtomicUsize::new(0);
-                let out: Mutex<Vec<Option<String>>> =
-                    Mutex::new(vec![None; bucket.len()]);
+                let out: Mutex<Vec<Option<String>>> = Mutex::new(vec![None; bucket.len()]);
                 let workers = MAX_HASH_WORKERS.min(bucket.len());
                 std::thread::scope(|scope| {
                     for _ in 0..workers {
-                        scope.spawn(|| loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            if i >= bucket.len() {
-                                break;
-                            }
-                            let entry = &bucket[i];
-                            let hash = cache
-                                .get(&entry.path, size, entry.modified_ms)
-                                .or_else(|| hash_file(Path::new(&entry.path)));
-                            if let Ok(mut out) = out.lock() {
-                                out[i] = hash;
+                        scope.spawn(|| {
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                if i >= bucket.len() {
+                                    break;
+                                }
+                                let entry = &bucket[i];
+                                let hash = cache
+                                    .get(&entry.path, size, entry.modified_ms)
+                                    .or_else(|| hash_file(Path::new(&entry.path)));
+                                if let Ok(mut out) = out.lock() {
+                                    out[i] = hash;
+                                }
                             }
                         });
                     }
@@ -508,20 +651,28 @@ fn build_duplicates(
             for (entry, hash) in bucket.into_iter().zip(results) {
                 hashed += 1;
                 if let Some(h) = hash {
-                    if cache
-                        .get(&entry.path, size, entry.modified_ms)
-                        .as_deref()
+                    if cache.get(&entry.path, size, entry.modified_ms).as_deref()
                         != Some(h.as_str())
                     {
                         cache.put(&entry.path, size, entry.modified_ms, h.clone());
                     }
                     hashes.entry(h).or_default().push(entry.clone());
                 }
-                emit(
-                    "sysmaint:duplicates:progress",
-                    json!({"taskId": task, "stage": "hashing", "currentPath": entry.path,
-                    "filesScanned": scanned, "hashedFiles": hashed, "bytesScanned": 0, "elapsedMs": 0}),
-                );
+                let now = Instant::now();
+                if hash_last_emit.is_none()
+                    || now
+                        .duration_since(hash_last_emit.unwrap_or(now))
+                        .as_millis()
+                        >= PROGRESS_INTERVAL_MS
+                {
+                    hash_last_emit = Some(now);
+                    emit(
+                        "sysmaint:duplicates:progress",
+                        json!({"taskId": task, "stage": "hashing", "currentPath": entry.path,
+                        "filesScanned": scanned, "hashedFiles": hashed, "bytesScanned": 0,
+                        "elapsedMs": now.duration_since(hash_started).as_millis() as u64}),
+                    );
+                }
             }
             for (hash, members) in hashes {
                 if members.len() < 2 {
@@ -551,6 +702,12 @@ fn build_duplicates(
             }
         }
     }
+    emit(
+        "sysmaint:duplicates:progress",
+        json!({"taskId": task, "stage": "hashing", "currentPath": "", "filesScanned": scanned,
+        "hashedFiles": hashed, "bytesScanned": 0,
+        "elapsedMs": hash_started.elapsed().as_millis() as u64}),
+    );
     cache.save();
     groups.sort_by_key(|a| std::cmp::Reverse(a.reclaim_bytes));
     DupScan {
@@ -585,15 +742,22 @@ fn start_large_files(roots: Vec<String>, min_bytes: i64, matched: Option<Vec<Fil
         let (mut entries, skipped) = match matched {
             Some(files) => (files, 0),
             None => {
-                let (files, skipped, _) = collect_files(&roots, &token);
+                let (files, skipped, _) = collect_files(
+                    &roots,
+                    &token,
+                    Some(&emit),
+                    "sysmaint:largefiles:progress",
+                    &worker_task,
+                );
                 (files, skipped)
             }
         };
         entries.retain(|e| e.size >= large_floor(min_bytes));
         entries.sort_by(|a, b| b.size.cmp(&a.size).then(a.path.cmp(&b.path)));
+        let matched_bytes = entries.iter().map(|e| e.size.max(0)).sum::<i64>();
         emit(
             "sysmaint:largefiles:progress",
-            json!({"taskId": worker_task, "stage": "analyzing", "filesScanned": entries.len(), "bytesScanned": 0, "elapsedMs": 0}),
+            json!({"taskId": worker_task, "stage": "analyzing", "currentPath": "", "filesScanned": entries.len(), "bytesScanned": matched_bytes, "elapsedMs": 0}),
         );
         let scan = LargeScan {
             roots: roots.clone(),
@@ -663,7 +827,11 @@ fn spotlight_file_infos(_roots: &[String], _min_bytes: i64) -> Result<Vec<FileIn
     Err("快速路径不可用".into())
 }
 
-fn start_large_spotlight(roots: Vec<String>, min_bytes: i64, matched: Option<Vec<FileInfo>>) -> String {
+fn start_large_spotlight(
+    roots: Vec<String>,
+    min_bytes: i64,
+    matched: Option<Vec<FileInfo>>,
+) -> String {
     let task = task_id("large");
     let token = CancelToken::new();
     let (emit, _) = {
@@ -689,7 +857,9 @@ fn start_large_spotlight(roots: Vec<String>, min_bytes: i64, matched: Option<Vec
                         json!({"taskId": worker_task, "error": e}),
                     );
                     if let Ok(mut s) = service().lock()
-                        && s.large_cancel.as_ref().is_some_and(|(id, _)| id == &worker_task)
+                        && s.large_cancel
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == &worker_task)
                     {
                         s.large_cancel = None;
                     }
@@ -761,7 +931,13 @@ fn start_duplicate_files(
         let (files, skipped) = match matched {
             Some(files) => (files, 0),
             None => {
-                let (files, skipped, _) = collect_files(&locations, &token);
+                let (files, skipped, _) = collect_files(
+                    &locations,
+                    &token,
+                    Some(&emit),
+                    "sysmaint:duplicates:progress",
+                    &worker_task,
+                );
                 (files, skipped)
             }
         };
@@ -795,8 +971,7 @@ fn start_duplicate_files(
     task
 }
 
-const WINDOWS_MSI_MIN_AGE: std::time::Duration =
-    std::time::Duration::from_secs(14 * 24 * 60 * 60);
+const WINDOWS_MSI_MIN_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 60 * 60);
 
 /// 平台识别：Windows 仅收 ≥14 天的 .msi；macOS/Linux 按扩展名，
 /// .zip 仅在名称含 installer/setup 时纳入，避免误删普通压缩包。
@@ -874,7 +1049,7 @@ fn scan_installers(roots: &[String]) -> Value {
         roots.to_vec()
     };
     let token = CancelToken::new();
-    let (files, _, _) = collect_files(&roots, &token);
+    let (files, _, _) = collect_files(&roots, &token, None, "", "");
     let items: Vec<FileInfo> = files
         .into_iter()
         .filter(|f| installer_file(Path::new(&f.path), &f.name, f.modified_ms))
@@ -1546,7 +1721,10 @@ mod tests {
             .open(root.join("a.bin"))
             .unwrap();
         sparse.set_len(60 << 20).unwrap();
-        let id = start_large(vec![root.to_string_lossy().into_owned()], LARGE_CANDIDATE_FLOOR_BYTES);
+        let id = start_large(
+            vec![root.to_string_lossy().into_owned()],
+            LARGE_CANDIDATE_FLOOR_BYTES,
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let value = loop {
             let s = service().lock().unwrap();
@@ -1604,7 +1782,9 @@ mod tests {
         loop {
             let value = {
                 let s = service().lock().unwrap();
-                s.large.get(&id).map(|scan| large_json(&id, scan, LARGE_CANDIDATE_FLOOR_BYTES))
+                s.large
+                    .get(&id)
+                    .map(|scan| large_json(&id, scan, LARGE_CANDIDATE_FLOOR_BYTES))
             };
             if let Some(value) = value {
                 assert_eq!(value["totalCount"], 1);
@@ -1630,7 +1810,7 @@ mod tests {
         std::fs::write(&b, b"same-content").unwrap();
         let emit: EmitFn = Arc::new(|_, _| {});
         let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new());
+            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
         let scan = build_duplicates(
             files,
             1,
@@ -1672,7 +1852,7 @@ mod tests {
         std::fs::write(&b, b"same-content").unwrap();
         let emit: EmitFn = Arc::new(|_, _| {});
         let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new());
+            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
         let scan = build_duplicates(
             files,
             1,
@@ -1713,7 +1893,7 @@ mod tests {
         std::fs::write(root.join("b.bin"), b"same-content").unwrap();
         std::fs::write(root.join("c.bin"), b"different!").unwrap();
         let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new());
+            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
         let emit: EmitFn = Arc::new(|_, _| {});
         let scan = build_duplicates(
             files,

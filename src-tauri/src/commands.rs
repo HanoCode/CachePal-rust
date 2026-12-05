@@ -1,7 +1,9 @@
+pub(crate) mod app_distribution;
+pub(crate) mod error;
+pub(crate) mod resident;
+
 use crate::system;
-use cachepal_ai::{
-    AiChatRequest, AiChatResponse, AiProviderConfig, chat, explain_system_prompt,
-};
+use cachepal_ai::{AiChatRequest, AiChatResponse, AiProviderConfig, chat, explain_system_prompt};
 use cachepal_services::{ServiceEnvelope, dispatch};
 use serde::Serialize;
 use serde_json::Value;
@@ -45,10 +47,17 @@ pub async fn service_call(
             .unwrap_or_default();
         return ServiceEnvelope::value(Value::String(path));
     }
-    let result = dispatch(&call, args.clone());
+    // 扫描/清理是 CPU/IO 密集型同步工作。留在 async runtime 会冻结 WebView，
+    // 表现为「没有扫描动效」和「取消按钮点了没反应」。统一放到阻塞线程池，
+    // 让事件循环继续渲染并让独立取消命令及时送达。
+    let call_name = call.clone();
+    let dispatch_args = args.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || dispatch(&call, dispatch_args))
+        .await
+        .unwrap_or(ServiceEnvelope::NotImplemented);
 
     // 设置保存同步到系统偏好：托盘关闭行为、自启、通知阈值都读这一份。
-    if call == "SettingsService.SaveSettings"
+    if call_name == "SettingsService.SaveSettings"
         && let Some(settings) = args.first()
     {
         if let Err(error) = system::prefs::save_settings(&app, settings) {
@@ -62,7 +71,7 @@ pub async fn service_call(
 
     // 只对真实后端结果发通知；未移植调用仍走 fixture，不制造假通知。
     if matches!(
-        call.as_str(),
+        call_name.as_str(),
         "TaskService.Clean" | "TaskService.CleanWith" | "CleanWorkbenchService.Clean"
     ) && let ServiceEnvelope::Value { value } = &result
     {
@@ -74,7 +83,7 @@ pub async fn service_call(
         system::notify::clean_done(&app, reclaimed, failed);
     }
 
-    if call == "TaskService.Overview"
+    if call_name == "TaskService.Overview"
         && let ServiceEnvelope::Value { value } = &result
     {
         system::notify::low_disk(&app, value);
@@ -95,18 +104,22 @@ pub fn app_metadata() -> AppMetadata {
 /// AI 聊天底座。前端传入 provider 配置与消息列表，拿到纯文本结果。
 #[tauri::command]
 pub async fn ai_chat(
-    config: AiProviderConfig,
+    config: Option<AiProviderConfig>,
     request: AiChatRequest,
 ) -> Result<AiChatResponse, String> {
+    let config = config
+        .unwrap_or_else(|| cachepal_services::settings::SettingsService::new().load_ai_config());
     chat(&config, request).await.map_err(|e| e.to_string())
 }
 
 /// 缓存解释的便捷命令：套用固定系统提示，只解释不决策。
 #[tauri::command]
 pub async fn ai_explain(
-    config: AiProviderConfig,
+    config: Option<AiProviderConfig>,
     context: String,
 ) -> Result<AiChatResponse, String> {
+    let config = config
+        .unwrap_or_else(|| cachepal_services::settings::SettingsService::new().load_ai_config());
     chat(
         &config,
         AiChatRequest {
@@ -126,6 +139,16 @@ pub async fn ai_explain(
     )
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ai_settings_get() -> AiProviderConfig {
+    cachepal_services::settings::SettingsService::new().load_ai_config()
+}
+
+#[tauri::command]
+pub fn ai_settings_save(config: AiProviderConfig) -> Result<(), String> {
+    cachepal_services::settings::SettingsService::new().save_ai_config(&config)
 }
 
 /* ── 系统级能力 ─────────────────────────────────────────────────────────── */

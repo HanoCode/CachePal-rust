@@ -21,10 +21,8 @@ import {
   chooseRulePackFile,
   createCustomRule,
   downloadRulePack,
-  fetchRemotePacks,
   fetchRuleStats,
   fetchRules,
-  fetchRuleStoreStatus,
   importLocalRulePack,
   previewRulePack,
   resetBuiltinRuleEdit,
@@ -37,6 +35,14 @@ import {
   type RuleStatsReport,
   type RuleStoreStatus,
 } from "@/services/api";
+import {
+  invalidateRuleStoreCache,
+  loadRemotePacks,
+  loadStoreStatus,
+  peekRemotePacks,
+  peekStoreStatus,
+  subscribeRuleStoreCache,
+} from "@/services/ruleStoreCache";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useT } from "@/lib/i18n";
 import { showToast } from "@/stores/toastStore";
@@ -111,6 +117,30 @@ function draftFrom(rule: RuleInfo): RuleDraft {
 }
 
 /** 规则商店：内置规则浏览/编辑；远程商店为后续扩展位。 */
+/**
+ * 远程包列表骨架：排版与真实行一致（图标 + 标题行 + 说明行），
+ * 清单到达后版面不跳变。首次加载与刷新时都显示，替代空白「加载中…」。
+ */
+function StoreListSkeleton() {
+  return (
+    <div aria-busy="true" role="status">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="flex w-full items-start gap-3 border-b border-border px-4 py-3 last:border-b-0">
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="h-4 w-32 animate-pulse rounded bg-surface-2" />
+              <span className="h-3.5 w-10 animate-pulse rounded bg-surface-2" />
+            </span>
+            <span className="mt-1.5 block h-3 w-3/4 animate-pulse rounded bg-surface-2" />
+            <span className="mt-1 block h-3 w-1/3 animate-pulse rounded bg-surface-2" />
+          </span>
+          <span className="h-7 w-16 shrink-0 animate-pulse rounded-md bg-surface-2" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function RuleStoreView() {
   const t = useT();
   const settings = useSettingsStore((s) => s.settings);
@@ -158,8 +188,11 @@ export function RuleStoreView() {
 
   const loadRemote = useCallback(async (refresh = false) => {
     setRemoteError("");
+    // 先同步渲染磁盘缓存里的清单（如果有），避免切标签先看到一整块「加载中」。
+    setRemotePacks((current) => current ?? peekRemotePacks());
+    setStoreStatus((current) => current ?? peekStoreStatus());
     try {
-      const [packs, status] = await Promise.all([fetchRemotePacks(refresh), fetchRuleStoreStatus()]);
+      const [packs, status] = await Promise.all([loadRemotePacks(refresh), loadStoreStatus()]);
       setRemotePacks(packs);
       setStoreStatus(status);
     } catch (e) {
@@ -167,9 +200,15 @@ export function RuleStoreView() {
     }
   }, []);
 
+  // 后台刷新完成（或写操作失效缓存后）同步到视图。
+  useEffect(() => subscribeRuleStoreCache(() => {
+    const cached = peekRemotePacks();
+    if (cached) setRemotePacks(cached);
+  }), []);
+
   useEffect(() => {
-    if (storeTab === "remote" && remotePacks === null) void loadRemote();
-  }, [storeTab, remotePacks, loadRemote]);
+    if (storeTab === "remote") void loadRemote();
+  }, [storeTab, loadRemote]);
 
   useEffect(() => {
     setPage(1);
@@ -315,6 +354,8 @@ export function RuleStoreView() {
         showToast(t(ok));
         setRemoteDetail(null);
         setUninstallConfirm(null);
+        // 安装状态已变，缓存里的 installed/enabled 字段全部作废。
+        invalidateRuleStoreCache();
         await loadRemote(true);
         await load();
       }
@@ -554,7 +595,7 @@ export function RuleStoreView() {
             )}
 
             {error && <div className="px-4 py-3 text-xs text-destructive">{t("加载失败")}：{error}</div>}
-            {!error && rules === null && <div className="px-4 py-8 text-center text-xs text-text-muted">{t("加载中…")}</div>}
+            {!error && rules === null && <StoreListSkeleton />}
             {!error && rules !== null && paged.length === 0 && (
               customPageOpen && customCount === 0 ? (
                 <ToolEmptyState
@@ -664,9 +705,7 @@ export function RuleStoreView() {
             </p>
           )}
           {remoteError && <div className="px-4 py-3 text-xs text-destructive">{t("加载失败")}：{remoteError}</div>}
-          {!remoteError && remotePacks === null && (
-            <div className="px-4 py-8 text-center text-xs text-text-muted">{t("加载中…")}</div>
-          )}
+          {!remoteError && remotePacks === null && <StoreListSkeleton />}
           {!remoteError && remotePacks?.length === 0 && (
             <ToolEmptyState
               kind="tool"

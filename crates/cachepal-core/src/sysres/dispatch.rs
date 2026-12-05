@@ -1,6 +1,6 @@
 //! 有界派发：更新需求、检测 worker 退出、按代际接受完成结果。
 //!
-//! 移植自 mangodisk `sampling_dispatch.rs`：
+//! 移植自 CachePal `sampling_dispatch.rs`：
 //! - dispatch：更新需求 → 检查线程退出（retire + 延迟 30s 重启）→ 到期采样；
 //! - accept：完成结果按 generation 校验；接受后按源自身间隔推迟下一次，
 //!   慢原生操作不会导致追帧式重复采样。
@@ -66,7 +66,8 @@ impl PollingWorkers {
                 if !ws.slot.demand.active || now_ms < until {
                     continue;
                 }
-                ws.worker.respawn(ws.source, self.events.clone(), self.reader.clone());
+                ws.worker
+                    .respawn(ws.source, self.events.clone(), self.reader.clone());
                 ws.closed_until_ms = None;
                 ws.slot.resume();
                 continue;

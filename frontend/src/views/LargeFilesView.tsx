@@ -3,6 +3,7 @@ import { FileSearch, FolderOpen, RefreshCw, Search, Trash2, Undo2, X } from "luc
 import { Events } from "@wailsio/runtime";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { FileScanIntro, ScanLocationPicker, type FileScanMode } from "@/components/FileScanIntro";
 import { VolumeScanDialog } from "@/components/FileScanModeDialogs";
 import { CustomScanDialog } from "@/components/CustomScanDialog";
@@ -30,11 +31,11 @@ import {
 } from "@/services/api";
 import { Hint } from "@/components/Hint";
 
-// 结果分批渲染：先渲染前 N 条，「加载更多」追加（对齐 mangodisk 的分批策略，
+// 结果分批渲染：先渲染前 N 条，「加载更多」追加（对齐 CachePal 的分批策略，
 // 避免一次挂载数千行 DOM）。
 const RENDER_BATCH = 200;
 
-// 阈值预设（MB），对齐 mangodisk 的 LARGE_FILE_MINIMUM_PRESETS。
+// 阈值预设（MB），对齐 CachePal 的 LARGE_FILE_MINIMUM_PRESETS。
 const MIN_MB_PRESETS = [50, 100, 500, 1024, 5120];
 
 /** 事件载荷按 Wails3 的多种包装形式解包（与 SlimView 同款防御写法）。 */
@@ -45,7 +46,7 @@ function unwrapEvent(e: unknown): any {
 
 /**
  * 大文件清理页（系统维护模块）。扫描只读；删除走回收站、可撤销。
- * 阈值变更调后端 Filter 内存重过滤（不重扫，mangodisk 语义）；
+ * 阈值变更调后端 Filter 内存重过滤（不重扫，CachePal 语义）；
  * 删除只接受当前扫描会话内的路径（服务端校验，双保险）。
  */
 export function LargeFilesView() {
@@ -210,7 +211,7 @@ export function LargeFilesView() {
       setDeleteResult(out);
       setConfirmOpen(false);
       setSelected(new Set());
-      // 会话对账：从本地结果中移除已删除路径（mangodisk removePaths 语义）。
+      // 会话对账：从本地结果中移除已删除路径（CachePal removePaths 语义）。
       if (out.items?.length && result) {
         const removed = new Set(out.items.filter((i) => i.status === "deleted").map((i) => i.path));
         if (removed.size > 0) {
@@ -430,7 +431,26 @@ export function LargeFilesView() {
       )}
 
       {phase === "done" && !deleteResult && entries.length > 0 && (
-        <div className="card overflow-hidden">
+        <>
+          <AIAnalysisCard
+            mode="result"
+            domain="large-files"
+            scanResult={result}
+            compact
+            onAdvice={(advice) => {
+              if (advice.action === "show_details" || advice.action === "navigate_to") {
+                // 展示/导航：定位到匹配的文件，滚动到列表中（通过选中高亮提示）。
+                const path = entries.find((e) => e.name === advice.target)?.path;
+                if (path) {
+                  setSelected(new Set([path]));
+                  showToast(t("已定位到「{name}」", { name: advice.target }), "info");
+                }
+              } else if (advice.action === "run_scan") {
+                void startScan();
+              }
+            }}
+          />
+          <div className="card overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 text-sm">
             <div>
               {t("发现 {count} 个大于等于 {size} 的文件", { count: result!.totalCount, size: sizeLabel(minMB) })}
@@ -491,7 +511,8 @@ export function LargeFilesView() {
               </Button>
             </div>
           )}
-        </div>
+          </div>
+        </>
       )}
 
       {/* 确认清单：分组清单 + 后果提示（DESIGN §3：删除前必有清单）。 */}

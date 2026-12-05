@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { useSystemStatus } from "@/components/SystemStatusPanel";
 import { useScanStore } from "@/stores/scanStore";
 import { useT } from "@/lib/i18n";
@@ -28,6 +29,7 @@ import { formatBytes, formatScanTime } from "@/lib/format";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { fetchHistory, fetchOverview, fetchProcesses, type ProcessInfo } from "@/services/api";
 import type { CleanRecord, OverviewDisk, OverviewSnapshot } from "@/services/types";
+import type { AIAnalysisRequest } from "@/services/api";
 import { Hint } from "@/components/Hint";
 
 const RECORD_RANGES = [7, 30, 90] as const;
@@ -69,22 +71,13 @@ export function SystemOverview({
   const [diskMenuOpen, setDiskMenuOpen] = useState(false);
   const diskMenuRef = useRef<HTMLDivElement | null>(null);
 
+  // 硬件信息与磁盘列表只需首帧加载一次；设备状态由 useSystemStatus 实时提供。
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      try {
-        const next = await fetchOverview();
-        if (alive) setOverview(next);
-      } catch {
-        // 概览是只读辅助页，接口失败时保留已有扫描数据，不阻断主流程。
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
+    void fetchOverview().then((next) => {
+      if (alive) setOverview(next);
+    }).catch(() => undefined);
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -134,6 +127,47 @@ export function SystemOverview({
   return (
     <div className="overview-page flex min-w-0 flex-1 flex-col p-6">
       <h1 className="mb-4 text-balance text-lg font-semibold">{t("概览")}</h1>
+
+      {/* 跨域组合分析：把磁盘用量与清理候选合并成一次只读体检。 */}
+      {(() => {
+        const cleanupItems: AIAnalysisRequest["items"] = (summary?.sources ?? [])
+          .flatMap((s) => s.items)
+          .map((it) => ({
+            id: it.id,
+            name: it.displayName,
+            category: "cache",
+            sizeBytes: it.bytes,
+            itemCount: it.fileCount,
+            risk: it.risk ?? "confirm",
+            selectable: Boolean(it.selectable ?? true),
+            note: it.deleteEffect,
+          }));
+        const diskItems: AIAnalysisRequest["items"] = menuDisks.map((d) => ({
+          id: d.mountPoint,
+          name: d.name,
+          category: "disk",
+          sizeBytes: d.usedBytes,
+          itemCount: 0,
+          risk: d.totalBytes > 0 && d.availableBytes / d.totalBytes < 0.15 ? "confirm" : "informational",
+          selectable: false,
+          note: t("可用 {free}", { free: formatBytes(d.availableBytes) }),
+        }));
+        if (cleanupItems.length === 0 && diskItems.length === 0) return null;
+        return (
+          <div className="mb-4">
+            <AIAnalysisCard
+              domain="cross"
+              crossParts={[
+                { domain: "cleanup", items: cleanupItems },
+                { domain: "disk-analysis", items: diskItems },
+              ]}
+              userGoal={t("综合评估空间占用与可清理项")}
+              compact
+              onAdvice={() => onOpenAnalysis?.()}
+            />
+          </div>
+        );
+      })()}
 
       {/* 设备状态 + 硬件信息 */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -332,7 +366,7 @@ const TONE_BAR: Record<MetricTone, string> = {
 };
 
 /**
- * 指标状态色沿用 mangodisk 默认规则：
+ * 指标状态色沿用 CachePal 默认规则：
  * 利用率 <70 绿 / 70-90 橙 / ≥90 红；温度 <60 绿 / 60-80 橙 / ≥80 红。
  */
 function metricTone(kind: "usage" | "temp", value: number | null | undefined): MetricTone {
@@ -675,25 +709,18 @@ function BusiestProcesses() {
   const [denied, setDenied] = useState(false);
   const [detail, setDetail] = useState<ProcessInfo | null>(null);
 
+  // 最忙进程只需首帧加载一次；需要实时更新的用户可前往专门的进程页。
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      try {
-        const next = await fetchProcesses(1, 5, "");
-        if (!alive) return;
-        setDenied(next.denied);
-        setCurrent(next.current);
-        setItems(next.items.slice(0, 5));
-      } catch {
-        if (alive) setItems([]);
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
+    void fetchProcesses(1, 5, "").then((next) => {
+      if (!alive) return;
+      setDenied(next.denied);
+      setCurrent(next.current);
+      setItems(next.items.slice(0, 5));
+    }).catch(() => {
+      if (alive) setItems([]);
+    });
+    return () => { alive = false; };
   }, []);
 
   const detailFlags = detail ? processFlags(detail, current, t) : null;

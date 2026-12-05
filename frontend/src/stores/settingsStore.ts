@@ -59,7 +59,17 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     load: () => {
       if (loadPromise) return loadPromise;
       loadPromise = (async () => {
-        const loaded = (await loadSettings()) ?? {};
+        let loaded: Partial<Settings> = {};
+        try {
+          // 后端重启或 IPC 异常时 loadSettings 可能 reject/挂起；超时后回退默认值，
+          // 否则 loaded 永远为 false，启动页不会退出。
+          loaded = (await Promise.race([
+            loadSettings(),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3000)),
+          ])) ?? {};
+        } catch (err) {
+          console.warn("[settings] load failed, using defaults", err);
+        }
         // 旧版/残缺 settings.json 可能缺字段；合并默认值，避免 undefined 让控件静默失效。
         set({ settings: { ...defaultSettings, ...loaded }, loaded: true });
       })().finally(() => { loadPromise = null; });

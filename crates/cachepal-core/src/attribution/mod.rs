@@ -59,7 +59,11 @@ pub fn build(vol: Usage, vol_ok: bool, cands: &[Candidate]) -> Report {
     for c in cands {
         r.attributed += c.size_bytes;
         *r.by_risk.entry(risk_name(c.risk)).or_default() += c.size_bytes;
-        let cat = if c.category.is_empty() { "other".to_string() } else { c.category.clone() };
+        let cat = if c.category.is_empty() {
+            "other".to_string()
+        } else {
+            c.category.clone()
+        };
         *r.by_category.entry(cat).or_default() += c.size_bytes;
         if c.selectable && c.risk != Risk::MeasureOnly {
             r.reclaimable += c.size_bytes;
@@ -104,7 +108,8 @@ pub fn build(vol: Usage, vol_ok: bool, cands: &[Candidate]) -> Report {
                 bytes: r.locked,
             },
         ];
-        r.note = "volume usage is unavailable on this platform; only attributed bytes are reported".into();
+        r.note = "volume usage is unavailable on this platform; only attributed bytes are reported"
+            .into();
     }
     if vol_ok && r.coverage < 0.05 && r.volume.used > 10 << 30 {
         r.note = format!(

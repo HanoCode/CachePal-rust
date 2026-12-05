@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { AnalysisIntro, ScanModeButton, type FileScanMode } from "@/components/FileScanIntro";
 import { CustomScanDialog } from "@/components/CustomScanDialog";
 import { Modal } from "@/components/Modal";
@@ -51,7 +52,7 @@ const RENDER_BATCH = 200;
 const TILE_TINTS = ["18%", "12%", "8%", "5%", "3%"];
 
 /**
- * 把百分比坐标吸附到设备像素并夹在画布内（移植自 mangodisk）。
+ * 把百分比坐标吸附到设备像素并夹在画布内（移植自 CachePal）。
  * 相邻块共用边不会因浮点误差产生缝隙，最外侧色块也不会越界被裁切。
  */
 function pixelCoordinate(value: number, limit: number, origin: number): number {
@@ -487,7 +488,26 @@ export function DiskAnalysisView() {
             </nav>
           </div>
 
-          {/* 双栏：左条目列表 + 右 treemap。比例对齐 mangodisk（列表 32%，图表占余量）。 */}
+          <AIAnalysisCard
+            mode="result"
+            domain="disk-analysis"
+            scanResult={result}
+            compact
+            onAdvice={(advice) => {
+              // 查看/导航：把建议里的条目名解析回磁盘条目，导航到其路径；
+              // 名字可能匹配不到（快照只送 name，不送 path），匹配不到时导航到起点。
+              if (advice.action === "show_details" || advice.action === "navigate_to") {
+                const target = result.entries.find((e) => e.name === advice.target);
+                void (target ? store.navigate(target.path) : store.navigate(store.root));
+              } else if (advice.action === "run_scan") {
+                void startScan(result.root || store.root);
+              } else if (advice.action === "apply_optimization") {
+                void store.goHome();
+              }
+            }}
+          />
+
+          {/* 双栏：左条目列表 + 右 treemap。比例对齐 CachePal（列表 32%，图表占余量）。 */}
           <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,32%)_minmax(0,1fr)] gap-3">
             <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface" aria-label={t("条目列表")}>
               <header className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-text-muted">
@@ -533,7 +553,7 @@ export function DiskAnalysisView() {
             </section>
 
             <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface" aria-label={t("空间分布图")}>
-              {/* 摘要栏：对齐 mangodisk visual pane，把量级放在图表上方而非广告位。 */}
+              {/* 摘要栏：对齐 CachePal visual pane，把量级放在图表上方而非广告位。 */}
               <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div className="flex min-w-0 items-baseline gap-2 text-xs text-text-secondary">
                   <strong className="truncate text-sm font-semibold tabular text-text">{formatBytes(result.totalBytes)}</strong>
@@ -973,7 +993,7 @@ function TreemapTileView({
   const boxWidth = Math.max(0, right - left);
   const boxHeight = Math.max(0, bottom - top);
 
-  // 标签分级：小色块不堆文字，的信息交给 hover 提示（对齐 mangodisk 的 compact/tiny/unlabeled）。
+  // 标签分级：小色块不堆文字，的信息交给 hover 提示（对齐 CachePal 的 compact/tiny/unlabeled）。
   const compact = boxWidth < 160 || boxHeight < 88;
   const tiny = boxWidth < 72 || boxHeight < 52;
   const unlabeled = boxWidth < 40 || boxHeight < 28;

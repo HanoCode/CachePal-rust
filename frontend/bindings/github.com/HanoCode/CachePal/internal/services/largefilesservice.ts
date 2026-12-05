@@ -6,7 +6,7 @@
  * skills/uninstall 同款 clean 管线（safety gate → TOCTOU 身份复核 → 回收站），
  * 回收站不可用整体拒绝。
  * 
- * 扫描会话留在服务内按 scanID 引用（对齐参考实现 temp/mangodisk 的 session
+ * 扫描会话留在服务内按 scanID 引用（对齐参考实现 temp/CachePal 的 session
  * 模式）：改阈值走 Filter 内存重过滤不重扫；删除只接受会话内且大小未变的
  * 路径，前端传来的任意路径一律拒绝。
  * @module

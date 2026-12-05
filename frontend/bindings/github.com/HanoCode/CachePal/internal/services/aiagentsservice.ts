@@ -29,6 +29,11 @@ export function List(): $CancellablePromise<$models.AIAgentsListDTO> {
     return $Call.ByID(897534787);
 }
 
+/** MCPDeclarations 只读盘点 Claude Desktop 的 MCP 声明，不读取 env 值。 */
+export function MCPDeclarations(): $CancellablePromise<$models.McpDeclarationsDTO> {
+    return $Call.ByID(897534788);
+}
+
 /**
  * Trash 把勾选的条目移入系统回收站。只接受最近一次扫描里的已知路径；
  * 回收站不可用时整体拒绝，绝不硬删。

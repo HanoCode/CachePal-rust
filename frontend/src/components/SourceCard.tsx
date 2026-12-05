@@ -31,9 +31,15 @@ export function sourceCheckState(source: CacheSource, selected: Set<string>): Ch
   return states.some((s) => s !== "none") ? "partial" : "none";
 }
 
-/** 卡片下所有项的合计大小。 */
+/** 卡片下所有项的合计大小。排序比较器里会反复调用，这里按来源对象缓存求和结果。 */
+const sourceBytesCache = new WeakMap<CacheSource, number>();
+
 export function sourceBytes(source: CacheSource): number {
-  return source.items.reduce((a, i) => a + i.bytes, 0);
+  const cached = sourceBytesCache.get(source);
+  if (cached !== undefined) return cached;
+  const total = source.items.reduce((a, i) => a + i.bytes, 0);
+  sourceBytesCache.set(source, total);
+  return total;
 }
 
 /**

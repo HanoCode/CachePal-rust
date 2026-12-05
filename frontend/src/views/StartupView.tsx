@@ -35,6 +35,7 @@ export function StartupView() {
   const enabled = settings.sysmaintStartup === true;
   const [items, setItems] = useState<StartupItem[]>([]);
   const [denied, setDenied] = useState(false);
+  const [supported, setSupported] = useState(true);
   const [loading, setLoading] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -47,7 +48,7 @@ export function StartupView() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { const list = await fetchStartupItems(); setDenied(list.denied); setItems(list.items); }
+    try { const list = await fetchStartupItems(); setDenied(list.denied); setSupported(list.supported !== false); setItems(list.items); }
     catch (e) { showToast(e instanceof Error ? e.message : String(e), "error"); }
     finally { setLoading(false); }
   }, [showToast]);
@@ -101,6 +102,7 @@ export function StartupView() {
   const detailAI = detail ? aiDetail[detail.label] : undefined;
 
   if (!enabled || denied) return <EmptyState title={tt("启动项管理未开启")} description={tt("开启后，这里会列出开机启动项。用户级项可禁用/启用，系统级项只读。")} actionLabel={tt("启用启动项管理")} onAction={() => useSettingsStore.getState().update("sysmaintStartup", true)} />;
+  if (!supported) return <EmptyState title={tt("当前平台暂不支持启动项管理")} description={tt("当前版本仅支持 macOS 启动项盘点与可逆切换；本平台不会执行任何启动项修改。")} actionLabel={tt("返回")} onAction={() => setFilter("all")} />;
 
   return <>
     <ToolPageShell

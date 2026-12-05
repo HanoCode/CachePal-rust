@@ -12,9 +12,18 @@ use std::result::Result as StdResult;
 /// 允许提权执行的官方命令白名单（basename，大小写不敏感）。
 /// 新增命令必须经代码审核，不能由自定义规则库直接扩展。
 pub const ALLOWED_EXECUTABLES: &[&str] = &[
-    "dism", "apt-get", "dnf", "pacman", "zypper",
-    "journalctl", "coredumpctl", "flatpak", "snap",
-    "softwareupdate", "tmutil", "mdutil",
+    "dism",
+    "apt-get",
+    "dnf",
+    "pacman",
+    "zypper",
+    "journalctl",
+    "coredumpctl",
+    "flatpak",
+    "snap",
+    "softwareupdate",
+    "tmutil",
+    "mdutil",
 ];
 
 /// 提权执行时唯一允许的 argv[0] 所在目录。
@@ -70,9 +79,8 @@ pub fn normalize(argv: &[String]) -> StdResult<Vec<String>, String> {
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let p = resolve_trusted(&base).ok_or_else(|| {
-        format!("提权命令 {base} 不在系统目录中，拒绝以管理员身份运行")
-    })?;
+    let p = resolve_trusted(&base)
+        .ok_or_else(|| format!("提权命令 {base} 不在系统目录中，拒绝以管理员身份运行"))?;
     let mut out = argv.to_vec();
     out[0] = p.to_string_lossy().into_owned();
     Ok(out)
@@ -123,7 +131,12 @@ pub fn run(argv: &[String]) -> Result {
     if cfg!(target_os = "macos") {
         let abs = match normalize(argv) {
             Ok(a) => a,
-            Err(e) => return Result { error: e, ..Result::default() },
+            Err(e) => {
+                return Result {
+                    error: e,
+                    ..Result::default()
+                };
+            }
         };
         let script = format!(
             "do shell script {} with administrator privileges",
@@ -166,7 +179,12 @@ pub fn run(argv: &[String]) -> Result {
     // Linux：pkexec 不可用时明确失败，不回退到 sudo（避免卡在密码提示）。
     let abs = match normalize(argv) {
         Ok(a) => a,
-        Err(e) => return Result { error: e, ..Result::default() },
+        Err(e) => {
+            return Result {
+                error: e,
+                ..Result::default()
+            };
+        }
     };
     let Some(pkexec) = resolve_trusted("pkexec") else {
         return Result {

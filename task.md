@@ -2,19 +2,58 @@
 
 > 第 0 步复刻清单（2026-12-04）。本文件由当前项目 `docs/`、参考项目
 > `/Users/bws/code/github/CachePal` 与 Rust 参考项目
-> `/Users/bws/code/github/CachePal/temp/mangodisk` 的源码盘点生成。
+> `/Users/bws/code/github/CachePal/temp/CachePal` 的源码盘点生成。
 >
 > 约定：实施阶段严格按顺序推进。完成一项后立即将对应 `- [ ]` 改为
 > `- [x]`，并在参考 Go 实现、TS 页面和 Rust 测试之间逐项比对。
 >
-> **状态（2026-12-04）：全部清单项完成。** 验证口径：
-> - Rust：cargo build/test/clippy 全绿（267 个测试）；
+> **状态（2026-12-04）：复刻缺口已补齐；v1.3 产品基线另见下方执行队列。**
+> 本轮接入：TaskService 归档/会话同步/崩溃恢复/进程诊断/规则覆盖真实实现、
+> AIAgentsService.Undo、后台 4 个 ticker、procmon core、验收脚本空壳检测。
+> 残留差异见《复刻差异说明》D8/D12/D15–D17。
+> - Rust：cargo build/test/clippy 全绿（core 222 + services 49 + 其它 crate，0 失败）；
 > - 前端：与参考 Go 项目 frontend/src 逐文件字节一致（30 个视图），
->   tsc + vite build 通过，205 个服务调用全部有真实后端实现；
+>   tsc + vite build 通过，206 个服务调用均有后端实现（file dialog 走前端插件）；
 > - CLI：与参考 Go CLI 同机对比，`rules list`/`rules lint`/`rules stats`/
 >   `projects` 输出逐字段一致，退出码 0/2/3/6 有行为测试；
 > - 未实机验证的 Windows/Linux 平台分支与无法 1:1 复刻点见
 >   《复刻差异说明》D1–D14。
+
+## v1.3 顺序执行队列
+
+以下任务按依赖顺序执行；每完成一个阶段，必须通过对应测试并将复选框更新为 `[x]`。只读盘点与清理候选池严格分离。
+
+- [x] 阶段 1：AI 足迹只读盘点
+  - [x] `aiagent.Item` / `AgentScan` 增加 `lastFileActivityDaysAgo`，基于目录 mtime，不冒充进程运行时间
+  - [x] 独立盘点 Claude Desktop `claude_desktop_config.json` 的 MCP 声明
+  - [x] 只读取 `command`/`args`/`env` 字段名，不读取 env 值、keychain，不生成 `Candidate`
+  - [x] Rust 服务、前端 DTO/API 和单元测试接通
+- [x] 阶段 1.5：权限矩阵与操作审计台账
+  - [x] 声明式权限矩阵统一描述清理、启动项、进程、系统优化、隐私和 MCP 删除闸门
+  - [x] 操作台账使用原子追加，记录 what/when/影响/是否可逆/结果/错误
+  - [x] 清理、启动项开关、进程终止、系统优化、隐私清理和 MCP 删除写入台账
+  - [x] 设置页、CLI、MCP 读取同一份权限语义；默认 fail-closed
+  - [x] 增加查询、清空和损坏行容错测试
+- [x] 阶段 2：启动项可逆管理产品化
+  - [x] 仅在平台实现可用时展示操作入口，Windows/Linux 明确“不支持”
+  - [x] 统一 `CanToggle`/`Unknown`/`AppleSystem` 闸门和实际耗时未测量文案
+- [x] 阶段 3：开发者环境生命周期
+  - [x] 项目休眠识别报告（复用项目 git idle 状态和缓存归因）
+  - [x] `.venv`/`node_modules` 孤立环境发现器
+  - [x] 可选压缩归档，保留原文件并限制单项目体积（既有 FileArchive 能力，保持原文件不删）
+- [x] 阶段 4：弹窗拦截与软件行为管控
+  - [x] 独立常驻监控权限模型、资源预算和用户手动开关
+  - [x] 只解释行为并由用户决定阻止，不接入清理自动决策
+- [x] 远期：跨设备只读快照导出
+  - [x] 仅文件导出/导入，不建立网络、配对或远程删除面
+
+### 当前阶段 1.5 验收记录
+
+- [x] 权限矩阵 core schema
+- [x] 原子操作台账 core/service 实现
+- [x] 关键操作接入台账
+- [x] CLI/MCP/GUI 共享读取接口
+- [x] 测试与构建验证
 
 ## 一、功能模块
 

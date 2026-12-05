@@ -41,7 +41,11 @@ pub struct SkillInfo {
     pub description: String,
     pub path: String,
     pub link: bool,
-    #[serde(rename = "linkTarget", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "linkTarget",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub link_target: String,
     #[serde(rename = "linkValid")]
     pub link_valid: bool,
@@ -55,7 +59,11 @@ pub struct SkillInfo {
     pub issues: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub modified: String,
-    #[serde(rename = "installedAt", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "installedAt",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub installed_at: String,
 }
 
@@ -137,7 +145,11 @@ fn parse_frontmatter(content: &str) -> SkillMeta {
 fn hash_dir(root: &Path) -> Option<String> {
     let mut total = 0i64;
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in walkdir::WalkDir::new(root).follow_links(false).into_iter().flatten() {
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
         if entry.file_type().is_symlink() {
             continue;
         }
@@ -163,7 +175,11 @@ fn hash_dir(root: &Path) -> Option<String> {
 /// 统计目录大小、文件数与最新修改时间。内部软链不跟随、不统计。
 fn measure(root: &Path, info: &mut SkillInfo) {
     let mut latest_ms = 0i64;
-    for entry in walkdir::WalkDir::new(root).follow_links(false).into_iter().flatten() {
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
         if entry.file_type().is_symlink() || !entry.file_type().is_file() {
             continue;
         }
@@ -224,7 +240,11 @@ pub fn scan(dirs: &[String], home: &str) -> SkillSummary {
     // 重复判定按 name 分组：哈希一致 duplicate，不一致 diverged（都标）。
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, s) in sum.skills.iter().enumerate() {
-        let key = if s.name.is_empty() { s.dir_name.clone() } else { s.name.clone() };
+        let key = if s.name.is_empty() {
+            s.dir_name.clone()
+        } else {
+            s.name.clone()
+        };
         by_name.entry(key).or_default().push(i);
     }
     for group in by_name.into_values() {
@@ -232,21 +252,22 @@ pub fn scan(dirs: &[String], home: &str) -> SkillSummary {
         if real.len() < 2 {
             continue;
         }
-        let all_same = real
-            .iter()
-            .all(|&i| !sum.skills[i].hash.is_empty() && sum.skills[i].hash == sum.skills[real[0]].hash);
-        let issue = if all_same { ISSUE_DUPLICATE } else { ISSUE_DIVERGED };
+        let all_same = real.iter().all(|&i| {
+            !sum.skills[i].hash.is_empty() && sum.skills[i].hash == sum.skills[real[0]].hash
+        });
+        let issue = if all_same {
+            ISSUE_DUPLICATE
+        } else {
+            ISSUE_DIVERGED
+        };
         for &i in &real {
             if !sum.skills[i].issues.contains(&issue.to_string()) {
                 sum.skills[i].issues.push(issue.to_string());
             }
         }
     }
-    sum.skills.sort_by(|a, b| {
-        a.name
-            .cmp(&b.name)
-            .then_with(|| a.dir.cmp(&b.dir))
-    });
+    sum.skills
+        .sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.dir.cmp(&b.dir)));
     sum
 }
 
@@ -317,11 +338,7 @@ mod tests {
         // 实体技能 A
         let a = home.join(".agents/skills/alpha");
         std::fs::create_dir_all(&a).unwrap();
-        std::fs::write(
-            a.join("SKILL.md"),
-            "---\nname: alpha\n---\nbody",
-        )
-        .unwrap();
+        std::fs::write(a.join("SKILL.md"), "---\nname: alpha\n---\nbody").unwrap();
         std::fs::write(a.join("run.sh"), b"echo hi").unwrap();
         // 无元数据技能 B
         let b = home.join(".agents/skills/beta");
@@ -337,13 +354,20 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(home.join("no-such-target"), &d).unwrap();
 
-        let dirs = vec![format!("{}/.agents/skills", home.display()), format!("{}/.claude/skills", home.display())];
+        let dirs = vec![
+            format!("{}/.agents/skills", home.display()),
+            format!("{}/.claude/skills", home.display()),
+        ];
         let sum = scan(&dirs, &home.to_string_lossy());
         let alpha = sum.skills.iter().find(|s| s.name == "alpha").unwrap();
         assert!(!alpha.link);
         assert!(alpha.size_bytes > 0);
         assert_eq!(alpha.hash.len(), 64);
-        let link = sum.skills.iter().find(|s| s.dir_name == "alpha-link").unwrap();
+        let link = sum
+            .skills
+            .iter()
+            .find(|s| s.dir_name == "alpha-link")
+            .unwrap();
         assert!(link.link);
         assert!(link.link_valid);
         assert_eq!(link.size_bytes, 0);
@@ -367,20 +391,25 @@ mod tests {
         }
         std::fs::write(a.join("data.txt"), b"AAA").unwrap();
         std::fs::write(b.join("data.txt"), b"AAA").unwrap();
-        let dirs = vec![format!("{}/.agents/skills", home.display()), format!("{}/.claude/skills", home.display())];
+        let dirs = vec![
+            format!("{}/.agents/skills", home.display()),
+            format!("{}/.claude/skills", home.display()),
+        ];
         let sum = scan(&dirs, &home.to_string_lossy());
-        assert!(sum
-            .skills
-            .iter()
-            .all(|s| s.name == "gamma" && s.issues.contains(&ISSUE_DUPLICATE.to_string())));
+        assert!(
+            sum.skills
+                .iter()
+                .all(|s| s.name == "gamma" && s.issues.contains(&ISSUE_DUPLICATE.to_string()))
+        );
 
         // 分叉：内容不同。
         std::fs::write(b.join("data.txt"), b"BBB").unwrap();
         let sum2 = scan(&dirs, &home.to_string_lossy());
-        assert!(sum2
-            .skills
-            .iter()
-            .all(|s| s.name == "gamma" && s.issues.contains(&ISSUE_DIVERGED.to_string())));
+        assert!(
+            sum2.skills
+                .iter()
+                .all(|s| s.name == "gamma" && s.issues.contains(&ISSUE_DIVERGED.to_string()))
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 

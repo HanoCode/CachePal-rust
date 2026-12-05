@@ -26,7 +26,11 @@ pub struct RuleStat {
     pub items: i64,
     #[serde(rename = "lastBytes")]
     pub last_bytes: i64,
-    #[serde(rename = "lastHitAt", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "lastHitAt",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub last_hit_at: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

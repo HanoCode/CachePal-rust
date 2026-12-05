@@ -70,10 +70,7 @@ fn discover_ollama(home: &str) -> Vec<Model> {
             parts[parts.len() - 2].to_string_lossy(),
             parts[parts.len() - 1].to_string_lossy()
         );
-        if parts.len() >= 3
-            && parts[0] == "registry.ollama.ai"
-            && parts[1] == "library"
-        {
+        if parts.len() >= 3 && parts[0] == "registry.ollama.ai" && parts[1] == "library" {
             name = format!(
                 "{}:{}",
                 parts[2].to_string_lossy(),
@@ -153,9 +150,7 @@ fn discover_hf(home: &str) -> Vec<Model> {
     let mut out = Vec::new();
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false)
-            || !name.starts_with("models--")
-        {
+        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) || !name.starts_with("models--") {
             continue;
         }
         let logical = name.trim_start_matches("models--").replace("--", "/");
@@ -225,11 +220,7 @@ fn discover_two_level_dirs(root: &Path, runtime: &str) -> Vec<Model> {
     };
     let mut out = Vec::new();
     for pub_entry in pubs.flatten() {
-        if !pub_entry
-            .file_type()
-            .map(|t| t.is_dir())
-            .unwrap_or(false)
-        {
+        if !pub_entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
             continue;
         }
         let pub_path = pub_entry.path();

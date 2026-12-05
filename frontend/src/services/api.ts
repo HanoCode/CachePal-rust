@@ -1088,6 +1088,7 @@ import type {
   AiTrashResult,
   AiUsage,
   AiAssets,
+  McpDeclarations,
 } from "./types";
 
 /* ── AI 系统分析（AiExplainService）──────────────────────────────────────────── */
@@ -1109,6 +1110,12 @@ export async function fetchAiAgents(): Promise<AiAgentsList> {
   };
 }
 
+/** 读取 Claude Desktop MCP 声明；只读字段名，不读取密钥值。 */
+export async function fetchMcpDeclarations(): Promise<McpDeclarations> {
+  const dto = (await AIAgentsService.MCPDeclarations()) as unknown as McpDeclarations;
+  return { ...dto, servers: dto.servers ?? [] };
+}
+
 /** 把勾选条目移入系统回收站；只接受已识别条目的绝对路径。 */
 export async function trashAiItems(paths: string[]): Promise<AiTrashResult> {
   const dto = (await AIAgentsService.Trash(paths)) as unknown as AiTrashResult;
@@ -1123,13 +1130,24 @@ export async function undoAiTrash(taskId: string): Promise<boolean> {
 /** 读取本地会话转录的 token 用量，按模型设置里的单价折算估算花费。
  *  periodDays > 0 时只统计该时间窗（按转录行时间戳）；0 表示全部。 */
 export async function fetchAiUsage(periodDays = 30): Promise<AiUsage> {
-  const dto = (await AIUsageService.Usage(periodDays)) as unknown as AiUsage;
+  const dto = (await AIUsageService.Usage(periodDays)) as unknown as Partial<AiUsage> & { tokens?: number };
   return {
-    ...dto,
-    agents: dto.agents ?? [],
-    models: dto.models ?? [],
+    scannedAt: dto.scannedAt ?? new Date().toISOString(),
+    currency: dto.currency ?? "USD",
+    input: dto.input ?? 0,
+    output: dto.output ?? 0,
+    cacheRead: dto.cacheRead ?? 0,
+    cacheWrite: dto.cacheWrite ?? 0,
+    totalTokens: dto.totalTokens ?? dto.tokens ?? 0,
+    estimatedCost: dto.estimatedCost ?? 0,
+    unpricedTokens: dto.unpricedTokens ?? 0,
     unpricedModels: dto.unpricedModels ?? [],
     observedModels: dto.observedModels ?? [],
+    agents: dto.agents ?? [],
+    models: dto.models ?? [],
+    budgetUSD: dto.budgetUSD ?? 0,
+    periodDays: dto.periodDays ?? periodDays,
+    note: dto.note ?? "",
   };
 }
 
@@ -1449,6 +1467,9 @@ export interface StartupItem {
 /** 启动项清单响应；denied=true 表示 sysmaintStartup 未启用。 */
 export interface StartupList {
   denied: boolean;
+  supported?: boolean;
+  platform?: string;
+  message?: string;
   items: StartupItem[];
 }
 
@@ -2375,4 +2396,128 @@ export async function projectsReportCustom(
 
 export async function startCustomDiskScan(scanId: string, prefs: CustomCleanupPreferencesDTO): Promise<string> {
   return DiskAnalysisService.StartScanCustom(scanId, prefs) as unknown as Promise<string>;
+}
+
+/* ── AI 结构化分析（AIAnalysisService：脱敏快照 → 只读建议）──────────────── */
+
+import { Call as $RuntimeCall } from "@wailsio/runtime";
+
+/** 分析快照里的一项事实（脱敏元数据，不含路径）。 */
+export interface AIAnalysisFact {
+  /** 稳定条目 id（规则 id / bundleId / name） */
+  id?: string;
+  /** 稳定条目名，用于展示与 id 兜底 */
+  name: string;
+  category?: string;
+  sizeBytes?: number;
+  sizeMB?: number;
+  itemCount?: number;
+  fileCount?: number;
+  risk?: string;
+  selectable?: boolean;
+  impact?: string;
+  note?: string;
+  kind?: string;
+  modifiedAt?: string;
+  modified?: string;
+  [key: string]: unknown;
+}
+
+/** 一次结构化分析的输入快照。 */
+export interface AIAnalysisRequest {
+  domain: "cleanup" | "disk-analysis" | "large-files" | "duplicates" | "startup"
+    | "uninstall" | "residues" | "projects" | "ai-assets" | "optimization"
+    | "process" | "registry" | "context-menu" | "quarantine" | "privacy"
+    | "update" | "history" | "cross";
+  userGoal?: string;
+  /** 只传脱敏元数据，不要传完整路径或文件内容 */
+  items: AIAnalysisFact[];
+}
+
+/** 一条结构化建议。 */
+export interface AIAnalysisAdvice {
+  title: string;
+  description: string;
+  action: "navigate_to" | "show_details" | "run_scan" | "apply_optimization";
+  target: string;
+  risk: "informational" | "low" | "elevated";
+  reversible: boolean;
+  confirmation: string;
+  evidence: string[];
+  confidence: number;
+}
+
+/** 结构化分析结果。 */
+export interface AIAnalysisResult {
+  schemaVersion: number;
+  snapshotId: string;
+  domain: string;
+  analysis: string;
+  suggestions: AIAnalysisAdvice[];
+  uncertainties: string[];
+  status: "ok" | "fallback" | "disabled" | "timeout" | "rejected" | "connection" | "invalid_response" | "cancelled";
+  source: "ai" | "rule";
+  usage?: { promptTokens: number | null; completionTokens: number | null } | null;
+}
+
+/**
+ * 对一组脱敏事实做结构化分析，返回只读建议（动作/目标都经过后端白名单校验）。
+ * AI 未启用或失败时后端会返回确定性兜底建议，绝不返回空成功或越界动作。
+ */
+export async function analyzeAISnapshot(request: AIAnalysisRequest): Promise<AIAnalysisResult> {
+  const value = (await $RuntimeCall.ByID(4100000040, request)) as unknown;
+  return value as AIAnalysisResult;
+}
+
+/**
+ * 对「域 + 该域已有扫描结果」做结构化分析。后端按域做字段白名单与路径脱敏，
+ * 前端无需手工构造事实列表，也不应把完整路径交给后端外的任何地方。
+ * 返回与 analyzeAISnapshot 相同的只读建议结构。
+ */
+export async function analyzeAISnapshotFromResult(
+  domain: AIAnalysisRequest["domain"],
+  scanResult: unknown,
+): Promise<AIAnalysisResult> {
+  const value = (await $RuntimeCall.ByID(4100000042, domain, scanResult)) as unknown;
+  return value as AIAnalysisResult;
+}
+
+/** 提交对某条建议的反馈（只统计，不存路径）。 */
+export async function feedbackAISnapshot(
+  snapshotId: string,
+  domain: string,
+  useful: boolean,
+  index: number,
+): Promise<{ ok: boolean }> {
+  const value = (await $RuntimeCall.ByID(4100000041, snapshotId, domain, useful, index)) as unknown;
+  return value as { ok: boolean };
+}
+
+/** 反馈统计：按域聚合采纳率。 */
+export async function aiFeedbackStats(): Promise<{
+  total: number;
+  usefulRate: number;
+  byDomain: { domain: string; total: number; useful: number; usefulRate: number }[];
+}> {
+  const value = (await $RuntimeCall.ByID(4100000043)) as unknown;
+  return value as {
+    total: number;
+    usefulRate: number;
+    byDomain: { domain: string; total: number; useful: number; usefulRate: number }[];
+  };
+}
+
+/** 跨域组合分析的输入：多个域的脱敏事实 + 可选目标。 */
+export interface AIAnalysisCrossPart {
+  domain: AIAnalysisRequest["domain"];
+  items: AIAnalysisFact[];
+}
+
+/** 对多个域的脱敏事实做跨域关联分析。 */
+export async function analyzeAICross(
+  parts: AIAnalysisCrossPart[],
+  userGoal?: string,
+): Promise<AIAnalysisResult> {
+  const value = (await $RuntimeCall.ByID(4100000044, { parts, userGoal })) as unknown;
+  return value as AIAnalysisResult;
 }

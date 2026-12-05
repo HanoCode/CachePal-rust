@@ -5,6 +5,7 @@
 
 use cachepal_core::contextmenu;
 use cachepal_core::regresidue;
+use cachepal_core::scan::CancelToken;
 use cachepal_core::sysmaint_optimization as opt;
 use cachepal_core::sysmaint_process as procmon;
 use cachepal_core::sysmaint_refresh as refresh;
@@ -13,6 +14,107 @@ use cachepal_core::sysmaint_startup as startup;
 use cachepal_core::sysmaint_uninstall as uninstall;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+// ---------------------------------------------------------------------------
+// 业务扫描取消与进度
+//
+// 这些扫描以前是「一次性同步调用 + no-op 取消」。取消句柄放在独立注册表里，
+// 服务分派层在任何服务锁之前置位，扫描线程在调用/遍历边界观察令牌。
+// ---------------------------------------------------------------------------
+
+static SCAN_CANCELS: OnceLock<Mutex<std::collections::HashMap<&'static str, CancelToken>>> =
+    OnceLock::new();
+
+fn cancel_slots() -> &'static Mutex<std::collections::HashMap<&'static str, CancelToken>> {
+    SCAN_CANCELS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 开始一次业务扫描：换发新令牌，避免旧取消误伤新扫描。
+pub fn begin_scan(key: &'static str) -> CancelToken {
+    let token = CancelToken::new();
+    if let Ok(mut slots) = cancel_slots().lock() {
+        slots.insert(key, token.clone());
+    }
+    token
+}
+
+/// 取当前扫描的令牌；由服务分派层在扫描开始时先调用 `begin_scan`。
+pub fn scan_token(key: &'static str) -> CancelToken {
+    cancel_slots()
+        .lock()
+        .ok()
+        .and_then(|slots| slots.get(key).cloned())
+        .unwrap_or_default()
+}
+
+/// 取消请求：只碰令牌表，不拿 Engine / Platform / 业务服务锁。
+pub fn request_cancel(key: &'static str) -> bool {
+    if let Ok(slots) = cancel_slots().lock()
+        && let Some(token) = slots.get(key)
+    {
+        token.cancel();
+        return true;
+    }
+    false
+}
+
+/// 取消后的统一 DTO 基础字段；各扫描 DTO 在返回前叠加自己的结构。
+pub fn cancelled_payload(key: &str) -> Value {
+    json!({ "cancelled": true, "scan": key })
+}
+
+static SCAN_EMIT: OnceLock<Mutex<Option<crate::disk::EmitFn>>> = OnceLock::new();
+
+/// 由 Tauri 启动阶段注入事件出口。
+pub fn set_emit(emit: crate::disk::EmitFn) {
+    if let Ok(mut slot) = SCAN_EMIT.get_or_init(|| Mutex::new(None)).lock() {
+        *slot = Some(emit);
+    }
+}
+
+fn emit(name: &str, payload: Value) {
+    let guard = SCAN_EMIT
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(emit) = guard.as_ref() {
+        emit(name, payload);
+    }
+}
+
+/// 100ms 节流的进度回调：高频注册表/目录遍历不会把 IPC 打满。
+pub fn progress_reporter(key: &'static str) -> impl Fn(usize, usize, &str) + Send + Sync {
+    struct Reporter {
+        key: &'static str,
+        last: Mutex<Option<Instant>>,
+    }
+    impl Reporter {
+        fn publish(&self, done: usize, total: usize, current: &str, force: bool) {
+            let now = Instant::now();
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if !force && last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(100)) {
+                return;
+            }
+            *last = Some(now);
+            drop(last);
+            emit(
+                &format!("sysmaint:{}:progress", self.key),
+                json!({
+                    "scan": self.key, "done": done, "total": total, "current": current,
+                }),
+            );
+        }
+    }
+    let reporter = Arc::new(Reporter {
+        key,
+        last: Mutex::new(None),
+    });
+    move |done, total, current| {
+        reporter.publish(done, total, current, done >= total);
+    }
+}
 
 /// 服务开关集合：从 settings.json 读入，缺省与 Go 默认一致。
 #[derive(Debug, Clone)]
@@ -71,7 +173,10 @@ fn home() -> PathBuf {
 
 pub fn startup_list(flags: &SysmaintFlags) -> Value {
     if !flags.startup {
-        return json!({"denied": true, "items": []});
+        return json!({"denied": true, "supported": cfg!(target_os = "macos"), "platform": std::env::consts::OS, "items": []});
+    }
+    if !cfg!(target_os = "macos") {
+        return json!({"denied": false, "supported": false, "platform": std::env::consts::OS, "items": [], "message": "当前平台暂不支持启动项管理"});
     }
     let items = startup::scan().unwrap_or_default();
     let out: Vec<Value> = items
@@ -93,12 +198,15 @@ pub fn startup_list(flags: &SysmaintFlags) -> Value {
             })
         })
         .collect();
-    json!({"denied": false, "items": out})
+    json!({"denied": false, "supported": true, "platform": std::env::consts::OS, "items": out})
 }
 
 pub fn startup_toggle(flags: &SysmaintFlags, label: &str, enable: bool) -> Value {
     if !flags.startup {
         return json!({"outcome": "denied", "message": "启动项管理未启用"});
+    }
+    if !cfg!(target_os = "macos") {
+        return json!({"outcome": "denied", "message": "当前平台暂不支持启动项管理"});
     }
     let items = startup::scan().unwrap_or_default();
     let Some(target) = items.iter().find(|i| i.label == label) else {
@@ -156,8 +264,21 @@ pub fn startup_explain_item(flags: &SysmaintFlags, label: &str) -> Value {
 }
 
 const HEAVY_STARTUP_NAMES: &[&str] = &[
-    "mysql", "mariadb", "redis", "postgres", "mongodb", "docker", "nginx", "apache", "tomcat",
-    "jenkins", "elasticsearch", "kafka", "virtualbox", "vmware", "gradle",
+    "mysql",
+    "mariadb",
+    "redis",
+    "postgres",
+    "mongodb",
+    "docker",
+    "nginx",
+    "apache",
+    "tomcat",
+    "jenkins",
+    "elasticsearch",
+    "kafka",
+    "virtualbox",
+    "vmware",
+    "gradle",
 ];
 
 fn is_heavy_startup(label: &str, program: &str) -> bool {
@@ -211,7 +332,11 @@ pub fn process_list(flags: &SysmaintFlags, page: i64, page_size: i64, query: &st
         return json!({"denied": true});
     }
     let page = page.max(1);
-    let page_size = if !(1..=100).contains(&page_size) { 25 } else { page_size };
+    let page_size = if !(1..=100).contains(&page_size) {
+        25
+    } else {
+        page_size
+    };
     let current = procmon::current_user();
     let mut items: Vec<Value> = match procmon::list() {
         Ok(list) => list
@@ -241,7 +366,9 @@ pub fn process_list(flags: &SysmaintFlags, page: i64, page_size: i64, query: &st
     };
     items.sort_by(|a, b| {
         let cpu = |v: &Value| v.get("cpu").and_then(Value::as_f64).unwrap_or(0.0);
-        cpu(b).partial_cmp(&cpu(a)).unwrap_or(std::cmp::Ordering::Equal)
+        cpu(b)
+            .partial_cmp(&cpu(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
     });
     let q = query.trim().to_ascii_lowercase();
     if let Some(port) = q.strip_prefix("port:") {
@@ -249,7 +376,10 @@ pub fn process_list(flags: &SysmaintFlags, page: i64, page_size: i64, query: &st
         items.retain(|it| {
             it.get("ports")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().any(|p| p.as_i64().map(|v| v.to_string() == want).unwrap_or(false)))
+                .map(|a| {
+                    a.iter()
+                        .any(|p| p.as_i64().map(|v| v.to_string() == want).unwrap_or(false))
+                })
                 .unwrap_or(false)
         });
     } else if !q.is_empty() {
@@ -289,7 +419,10 @@ pub fn process_kill(flags: &SysmaintFlags, pid: i64, force: bool) -> Value {
             return json!({"outcome": "failed", "message": format!("读取进程清单失败: {e}")});
         }
     };
-    let req = procmon::KillRequest { pid: pid as i32, user };
+    let req = procmon::KillRequest {
+        pid: pid as i32,
+        user,
+    };
     let res = procmon::kill_user(&req, &current);
     json!({
         "outcome": match res.outcome {
@@ -359,8 +492,16 @@ pub fn optimization_scan(flags: &SysmaintFlags) -> Value {
     if !flags.optimization {
         return json!({"scanId": "", "platform": opt::platform(), "scannedAt": 0, "items": []});
     }
-    let items = opt::scan();
-    let scan_id = format!("opt-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default());
+    let token = scan_token("optimization");
+    let reporter = progress_reporter("optimization");
+    let items = opt::scan_with(&token, Some(&reporter as &dyn Fn(usize, usize, &str)));
+    if token.is_cancelled() {
+        return cancelled_payload("optimization");
+    }
+    let scan_id = format!(
+        "opt-{}",
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    );
     json!({
         "scanId": scan_id,
         "platform": opt::platform(),
@@ -458,7 +599,12 @@ pub fn registry_scan(flags: &SysmaintFlags) -> Value {
     if !flags.registry {
         return json!({"denied": true, "entries": []});
     }
-    let entries = regresidue::scan();
+    let token = scan_token("registry");
+    let reporter = progress_reporter("registry");
+    let entries = regresidue::scan_with(&token, Some(&reporter as &dyn Fn(usize, usize, &str)));
+    if token.is_cancelled() {
+        return cancelled_payload("registry");
+    }
     json!({
         "denied": false,
         "entries": entries.iter().map(|e| json!({
@@ -495,7 +641,12 @@ pub fn context_menu_scan(flags: &SysmaintFlags) -> Value {
     if !flags.context_menu {
         return json!({"denied": true, "entries": []});
     }
-    let result = contextmenu::scan();
+    let token = scan_token("contextMenu");
+    let reporter = progress_reporter("contextMenu");
+    let result = contextmenu::scan_with(&token, Some(&reporter as &dyn Fn(usize, usize, &str)));
+    if token.is_cancelled() {
+        return cancelled_payload("contextMenu");
+    }
     json!({
         "denied": false,
         "entries": result.entries.iter().map(|e| json!({
@@ -519,7 +670,10 @@ pub fn context_menu_scan(flags: &SysmaintFlags) -> Value {
     })
 }
 
-pub fn context_menu_delete(flags: &SysmaintFlags, requests: &[contextmenu::DeleteRequest]) -> Value {
+pub fn context_menu_delete(
+    flags: &SysmaintFlags,
+    requests: &[contextmenu::DeleteRequest],
+) -> Value {
     if !flags.context_menu {
         return json!({"ok": false, "message": "右键菜单清理未启用"});
     }
@@ -530,7 +684,9 @@ pub fn context_menu_delete(flags: &SysmaintFlags, requests: &[contextmenu::Delet
     }
     let dir = home().join(".cachepal/contextmenu-backups");
     match contextmenu::export_backup(requests, &dir) {
-        Ok(file) => json!({"ok": true, "backupReg": file.to_string_lossy(), "message": "已备份并删除"}),
+        Ok(file) => {
+            json!({"ok": true, "backupReg": file.to_string_lossy(), "message": "已备份并删除"})
+        }
         Err(e) => json!({"ok": false, "message": format!("备份失败，已整批拒绝删除: {e}")}),
     }
 }
@@ -582,7 +738,10 @@ mod tests {
 
     #[test]
     fn heavy_startup_detection() {
-        assert!(is_heavy_startup("com.docker.docker", "/usr/local/bin/docker"));
+        assert!(is_heavy_startup(
+            "com.docker.docker",
+            "/usr/local/bin/docker"
+        ));
         assert!(!is_heavy_startup("com.example.demo", "/usr/local/bin/demo"));
     }
 }

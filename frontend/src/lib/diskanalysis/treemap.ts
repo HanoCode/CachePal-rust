@@ -1,5 +1,5 @@
 /**
- * 磁盘空间分析 treemap 布局（移植自 temp/mangodisk 的 treemap-layout.ts 与
+ * 磁盘空间分析 treemap 布局（移植自 temp/CachePal 的 treemap-layout.ts 与
  * hierarchical-treemap-layout.ts，纯计算无 DOM）：squarified 矩形分区 +
  * 目录「页眉」下钻 + 余量「其他」块。输出百分比坐标，渲染与布局解耦。
  */

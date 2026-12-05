@@ -1,5 +1,5 @@
 /**
- * MangoDisk-style custom cleanup dialog: multiple named rules, each with
+ * CachePal-style custom cleanup dialog: multiple named rules, each with
  * directories, filename globs, size range, modified-age, recursion and empty
  * directory cleanup. Shared by all pages with a "自定义清理" scan mode.
  */

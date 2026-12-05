@@ -1,7 +1,7 @@
 //! 系统分析：类型化分析请求 → 建议列表。AI 失败时返回内置降级建议，
 //! 绝不返回空成功。
 
-use super::client::{ask_text, AiClient};
+use super::client::{AiClient, ask_text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -59,6 +59,9 @@ pub struct SystemAnalysisResult {
     pub suggestions: Vec<Suggestion>,
     #[serde(default)]
     pub metrics: HashMap<String, Value>,
+    /// "ai" | "rule"：结果来自模型还是内置降级建议。
+    #[serde(default)]
+    pub source: String,
 }
 
 fn s(title: &str, description: &str, action: &str, target: &str, confidence: i64) -> Suggestion {
@@ -75,10 +78,23 @@ fn s(title: &str, description: &str, action: &str, target: &str, confidence: i64
 pub fn fallback_recommendations(analysis_type: Option<AnalysisType>) -> SystemAnalysisResult {
     match analysis_type {
         Some(AnalysisType::StartupSlow) => SystemAnalysisResult {
+            source: "rule".into(),
             analysis: "检测到多个非必要启动项，建议复核不常用的启动应用。".into(),
             suggestions: vec![
-                s("优化启动项", "禁用非必要的启动项，加快登录速度", "navigate_to", "startup", 85),
-                s("清理开机缓存", "清理开机相关的临时文件和缓存", "run_scan", "startup_cache", 75),
+                s(
+                    "优化启动项",
+                    "禁用非必要的启动项，加快登录速度",
+                    "navigate_to",
+                    "startup",
+                    85,
+                ),
+                s(
+                    "清理开机缓存",
+                    "清理开机相关的临时文件和缓存",
+                    "run_scan",
+                    "startup_cache",
+                    75,
+                ),
             ],
             metrics: HashMap::from([
                 ("启动项数量".to_string(), Value::from(5)),
@@ -86,10 +102,23 @@ pub fn fallback_recommendations(analysis_type: Option<AnalysisType>) -> SystemAn
             ]),
         },
         Some(AnalysisType::StorageLow) => SystemAnalysisResult {
+            source: "rule".into(),
             analysis: "磁盘空间使用率较高，建议清理大文件和系统缓存以释放空间。".into(),
             suggestions: vec![
-                s("清理大文件", "扫描并清理超过1GB的大文件", "navigate_to", "largefiles", 90),
-                s("清理系统缓存", "清理系统临时文件和缓存", "run_scan", "system_cache", 80),
+                s(
+                    "清理大文件",
+                    "扫描并清理超过1GB的大文件",
+                    "navigate_to",
+                    "largefiles",
+                    90,
+                ),
+                s(
+                    "清理系统缓存",
+                    "清理系统临时文件和缓存",
+                    "run_scan",
+                    "system_cache",
+                    80,
+                ),
             ],
             metrics: HashMap::from([
                 ("磁盘使用率".to_string(), Value::from("85%")),
@@ -98,10 +127,23 @@ pub fn fallback_recommendations(analysis_type: Option<AnalysisType>) -> SystemAn
             ]),
         },
         Some(AnalysisType::CleanupSafe) => SystemAnalysisResult {
+            source: "rule".into(),
             analysis: "识别出可安全清理的缓存文件，清理后不会影响系统功能。".into(),
             suggestions: vec![
-                s("清理浏览器缓存", "清理Chrome、Safari等浏览器的缓存文件", "navigate_to", "browser_cache", 95),
-                s("清理临时文件", "清理系统临时文件和日志", "run_scan", "temp_files", 88),
+                s(
+                    "清理浏览器缓存",
+                    "清理Chrome、Safari等浏览器的缓存文件",
+                    "navigate_to",
+                    "browser_cache",
+                    95,
+                ),
+                s(
+                    "清理临时文件",
+                    "清理系统临时文件和日志",
+                    "run_scan",
+                    "temp_files",
+                    88,
+                ),
             ],
             metrics: HashMap::from([
                 ("可清理缓存".to_string(), Value::from("4.7GB")),
@@ -110,10 +152,23 @@ pub fn fallback_recommendations(analysis_type: Option<AnalysisType>) -> SystemAn
             ]),
         },
         Some(AnalysisType::PerformanceBottleneck) => SystemAnalysisResult {
+            source: "rule".into(),
             analysis: "系统资源使用率较高，建议优化后台进程和内存使用。".into(),
             suggestions: vec![
-                s("管理后台进程", "查看并结束不必要的后台进程", "navigate_to", "process", 88),
-                s("优化内存使用", "清理内存缓存和优化应用设置", "run_scan", "memory_optimization", 82),
+                s(
+                    "管理后台进程",
+                    "查看并结束不必要的后台进程",
+                    "navigate_to",
+                    "process",
+                    88,
+                ),
+                s(
+                    "优化内存使用",
+                    "清理内存缓存和优化应用设置",
+                    "run_scan",
+                    "memory_optimization",
+                    82,
+                ),
             ],
             metrics: HashMap::from([
                 ("CPU使用率".to_string(), Value::from("78%")),
@@ -121,6 +176,7 @@ pub fn fallback_recommendations(analysis_type: Option<AnalysisType>) -> SystemAn
             ]),
         },
         _ => SystemAnalysisResult {
+            source: "rule".into(),
             analysis: "系统运行状态良好，建议定期维护以保持最佳性能。".into(),
             suggestions: vec![s(
                 "运行完整扫描",
@@ -173,10 +229,10 @@ fn analysis_prompt(t: AnalysisType) -> &'static str {
 }
 
 /// AI 失败时返回内置降级建议；成功时解析并做基本形状校验。
-pub fn analyze_system(
-    client: &AiClient,
-    req: &SystemAnalysisContext,
-) -> SystemAnalysisResult {
+///
+/// 结果里的 `source` 标明来源：`ai` 表示模型输出经过校验，`rule` 表示已回退到
+/// 内置建议。调用方据此决定是否向用户展示「已降级」提示。
+pub fn analyze_system(client: &AiClient, req: &SystemAnalysisContext) -> SystemAnalysisResult {
     let Some(t) = req.analysis_type else {
         return fallback_recommendations(None);
     };
@@ -198,5 +254,6 @@ pub fn analyze_system(
     if result.suggestions.is_empty() {
         return fallback_recommendations(Some(t));
     }
+    result.source = "ai".into();
     result
 }

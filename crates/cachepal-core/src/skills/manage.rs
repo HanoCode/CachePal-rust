@@ -4,9 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest as _, Sha1};
+use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// git 空树哈希。
@@ -82,7 +82,10 @@ impl std::fmt::Write for HashWriter<'_> {
 }
 
 /// 计算文件夹作为 git tree 的哈希；跳过 .git 与空目录；.DS_Store 按来源清单裁剪。
-pub fn git_tree_hash(dir: &Path, modes: Option<&HashMap<String, String>>) -> Result<String, String> {
+pub fn git_tree_hash(
+    dir: &Path,
+    modes: Option<&HashMap<String, String>>,
+) -> Result<String, String> {
     let (hash, empty) = git_tree_with_modes(dir, dir, modes)?;
     if empty {
         return Ok(GIT_EMPTY_TREE.into());
@@ -112,7 +115,9 @@ fn git_tree_with_modes(
         if name == ".DS_Store"
             && let Some(m) = modes
             && let Ok(rel) = p.strip_prefix(base)
-            && m.get(&rel.to_string_lossy().replace('\\', "/")).map(String::is_empty).unwrap_or(true)
+            && m.get(&rel.to_string_lossy().replace('\\', "/"))
+                .map(String::is_empty)
+                .unwrap_or(true)
         {
             continue;
         }
@@ -139,7 +144,11 @@ fn git_tree_with_modes(
             });
         } else if info.is_file() {
             let data = std::fs::read(&p).map_err(|e| e.to_string())?;
-            let mode = if info.mode() & 0o111 != 0 { "100755" } else { "100644" };
+            let mode = if info.mode() & 0o111 != 0 {
+                "100755"
+            } else {
+                "100644"
+            };
             list.push(Entry {
                 mode,
                 name: name.clone(),
@@ -211,7 +220,10 @@ pub fn skill_origin_of(folder: &Path, name: &str, data_dir: &Path) -> SkillOrigi
         if let Ok(raw) = std::fs::read_to_string(&lock_path)
             && let Ok(lock) = serde_json::from_str::<SkillLockFile>(&raw)
             && let Some(e) = lock.skills.get(name)
-            && folder.parent().map(|p| p == PathBuf::from(&home).join(".agents/skills")).unwrap_or(false)
+            && folder
+                .parent()
+                .map(|p| p == PathBuf::from(&home).join(".agents/skills"))
+                .unwrap_or(false)
         {
             let mut repo = github_repo_of(&e.source_url);
             if repo.is_empty() && e.source_type == "github" {
@@ -219,8 +231,16 @@ pub fn skill_origin_of(folder: &Path, name: &str, data_dir: &Path) -> SkillOrigi
             }
             if !repo.is_empty() && is_repo_name(&repo) {
                 let mut p = e.skill_path.trim_start_matches('/').to_string();
-                if p.ends_with("SKILL.md") && Path::new(&p).file_name().map(|f| f == "SKILL.md").unwrap_or(false) {
-                    p = Path::new(&p).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or(p);
+                if p.ends_with("SKILL.md")
+                    && Path::new(&p)
+                        .file_name()
+                        .map(|f| f == "SKILL.md")
+                        .unwrap_or(false)
+                {
+                    p = Path::new(&p)
+                        .parent()
+                        .map(|d| d.to_string_lossy().into_owned())
+                        .unwrap_or(p);
                 }
                 if p == "." {
                     p = String::new();
@@ -392,10 +412,22 @@ pub fn fetch_github_tree(repo: &str, ref_: &str) -> Result<GitHubTree, String> {
     }
     if let Some(tree) = body.get("tree").and_then(serde_json::Value::as_array) {
         for e in tree {
-            let path = e.get("path").and_then(serde_json::Value::as_str).unwrap_or("");
-            let ty = e.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
-            let sha = e.get("sha").and_then(serde_json::Value::as_str).unwrap_or("");
-            let mode = e.get("mode").and_then(serde_json::Value::as_str).unwrap_or("");
+            let path = e
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let ty = e
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let sha = e
+                .get("sha")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let mode = e
+                .get("mode")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
             match ty {
                 "tree" => {
                     out.trees.insert(path.into(), sha.into());
@@ -417,7 +449,11 @@ pub fn fetch_github_tree(repo: &str, ref_: &str) -> Result<GitHubTree, String> {
 /// 把仓库级文件 mode 表裁成技能相对路径的 mode 表。
 pub fn source_modes(all: &HashMap<String, String>, o: &SkillOrigin) -> HashMap<String, String> {
     let prefix = o.path.trim_matches('/').to_string();
-    let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
+    let prefix = if prefix.is_empty() {
+        prefix
+    } else {
+        format!("{prefix}/")
+    };
     all.iter()
         .filter(|(name, _)| name.starts_with(&prefix))
         .map(|(name, mode)| (name.trim_start_matches(&prefix).to_string(), mode.clone()))
@@ -492,8 +528,16 @@ pub fn check_skill_update(
         u.modified = false;
         return u;
     }
-    let base = if origin.tree.is_empty() { &local } else { &origin.tree };
-    u.status = if remote == *base { "current".into() } else { "update".into() };
+    let base = if origin.tree.is_empty() {
+        &local
+    } else {
+        &origin.tree
+    };
+    u.status = if remote == *base {
+        "current".into()
+    } else {
+        "update".into()
+    };
     u
 }
 
@@ -535,7 +579,11 @@ fn check_skill_git(folder: &Path, mut u: SkillUpdate) -> SkillUpdate {
                 u.status = "missing".into();
             } else {
                 u.remote = remote;
-                u.status = if u.remote == head { "current".into() } else { "update".into() };
+                u.status = if u.remote == head {
+                    "current".into()
+                } else {
+                    "update".into()
+                };
             }
         }
         Err(e) => {
@@ -575,9 +623,7 @@ pub fn list_install_targets(dirs: &[String], home: &str) -> Vec<SkillInstallTarg
                 .map(|entries| {
                     entries
                         .flatten()
-                        .filter(|e| {
-                            !e.file_name().to_string_lossy().starts_with('.')
-                        })
+                        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
                         .count() as i64
                 })
                 .unwrap_or(0)
@@ -732,9 +778,18 @@ mod tests {
 
     #[test]
     fn github_repo_of_parses_ssh_and_https() {
-        assert_eq!(github_repo_of("git@github.com:owner/repo.git"), "owner/repo");
-        assert_eq!(github_repo_of("https://github.com/owner/repo"), "owner/repo");
-        assert_eq!(github_repo_of("https://github.com/owner/repo.git"), "owner/repo");
+        assert_eq!(
+            github_repo_of("git@github.com:owner/repo.git"),
+            "owner/repo"
+        );
+        assert_eq!(
+            github_repo_of("https://github.com/owner/repo"),
+            "owner/repo"
+        );
+        assert_eq!(
+            github_repo_of("https://github.com/owner/repo.git"),
+            "owner/repo"
+        );
         assert_eq!(github_repo_of("https://gitlab.com/owner/repo"), "");
     }
 

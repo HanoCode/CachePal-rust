@@ -49,10 +49,7 @@ static UUID_RE: OnceLock<regex::Regex> = OnceLock::new();
 /// 会话 ID 是 UUID；找不到 regex 库时退化为「8+ 段十六进制连字符」判断。
 fn uuid_like(s: &str) -> bool {
     let re = UUID_RE.get_or_init(|| {
-        regex::Regex::new(
-            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-        )
-        .unwrap()
+        regex::Regex::new("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").unwrap()
     });
     re.is_match(s)
 }
@@ -257,8 +254,11 @@ fn discover_codex(home: &str) -> Vec<Info> {
         if !p.to_string_lossy().ends_with(".jsonl") {
             continue;
         }
-        let Some(id) = first_uuid(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
-        else {
+        let Some(id) = first_uuid(
+            &p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ) else {
             continue;
         };
         let mut s = Session {
@@ -309,8 +309,12 @@ fn discover_cli(base: &Path, agent: &str) -> Vec<Info> {
             Err(_) => continue,
         };
         let mut comps = rel.components();
-        let proj = comps.next().map(|c| c.as_os_str().to_string_lossy().into_owned());
-        let file = comps.next().map(|c| c.as_os_str().to_string_lossy().into_owned());
+        let proj = comps
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned());
+        let file = comps
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned());
         let (Some(proj), Some(file)) = (proj, file) else {
             continue; // 子代理/工作流文件由父会话 sidecar 覆盖
         };
@@ -336,7 +340,10 @@ fn discover_cli(base: &Path, agent: &str) -> Vec<Info> {
             path: t.to_string_lossy().into_owned(),
             role: "transcript".into(),
         });
-        let dir = t.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| root.clone());
+        let dir = t
+            .parent()
+            .map(|d| d.to_path_buf())
+            .unwrap_or_else(|| root.clone());
         let (title, project) = peek_cli_head(&t, &proj);
         for side in [
             dir.join(&id),
@@ -433,7 +440,11 @@ fn finish(s: Session, transcript: &Path) -> Info {
                 info.file_count += 1;
             }
         } else {
-            for entry in walkdir::WalkDir::new(p).follow_links(false).into_iter().flatten() {
+            for entry in walkdir::WalkDir::new(p)
+                .follow_links(false)
+                .into_iter()
+                .flatten()
+            {
                 if entry.file_type().is_file()
                     && let Ok(meta) = entry.metadata()
                 {
@@ -468,7 +479,9 @@ fn finish_light(s: Session, transcript: &Path) -> Info {
             if meta.file_type().is_file() {
                 info.total_bytes += meta.len() as i64;
                 info.file_count += 1;
-            } else if meta.is_dir() && let Ok(entries) = std::fs::read_dir(&a.path) {
+            } else if meta.is_dir()
+                && let Ok(entries) = std::fs::read_dir(&a.path)
+            {
                 for e in entries.flatten() {
                     if let Ok(m) = e.metadata()
                         && m.file_type().is_file()
@@ -554,8 +567,14 @@ fn scan_transcript(path: &Path) -> TranscriptStats {
         let Ok(head) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
             continue;
         };
-        let ty = head.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
-        let cwd = head.get("cwd").and_then(serde_json::Value::as_str).unwrap_or("");
+        let ty = head
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let cwd = head
+            .get("cwd")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
         let timestamp = head
             .get("timestamp")
             .and_then(serde_json::Value::as_str)
@@ -601,16 +620,19 @@ fn scan_transcript(path: &Path) -> TranscriptStats {
         }
         st.attachments += (line.matches("\"type\":\"image\"").count()
             + line.matches("\"type\":\"document\"").count()
-            + line.matches("\"type\":\"input_image\"").count())
-            as i64;
+            + line.matches("\"type\":\"input_image\"").count()) as i64;
         // Claude Code：assistant 行的 message.usage；同 id 只保留最后一次。
         if line.contains("\"usage\"")
-            && let Some(usage) = head
-                .get("message")
-                .and_then(|m| m.get("usage"))
+            && let Some(usage) = head.get("message").and_then(|m| m.get("usage"))
         {
-            let input = usage.get("input_tokens").and_then(serde_json::Value::as_i64).unwrap_or(0);
-            let output = usage.get("output_tokens").and_then(serde_json::Value::as_i64).unwrap_or(0);
+            let input = usage
+                .get("input_tokens")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            let output = usage
+                .get("output_tokens")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
             let cache_read = usage
                 .get("cache_read_input_tokens")
                 .and_then(serde_json::Value::as_i64)
@@ -656,7 +678,10 @@ fn scan_transcript(path: &Path) -> TranscriptStats {
                 .and_then(|p| p.get("info"))
                 .and_then(|i| i.get("total_token_usage"))
         {
-            let input = total.get("input_tokens").and_then(serde_json::Value::as_i64).unwrap_or(0);
+            let input = total
+                .get("input_tokens")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
             let cached = total
                 .get("cached_input_tokens")
                 .and_then(serde_json::Value::as_i64)
@@ -665,7 +690,10 @@ fn scan_transcript(path: &Path) -> TranscriptStats {
                 .get("cache_write_input_tokens")
                 .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0);
-            let output = total.get("output_tokens").and_then(serde_json::Value::as_i64).unwrap_or(0);
+            let output = total
+                .get("output_tokens")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
             let input = (input - cached - cache_write).max(0);
             let candidate = Tokens {
                 input,
@@ -808,8 +836,7 @@ pub fn select_for_quarantine(
     group_keys: &[String],
     infos: &[Info],
 ) -> Result<Vec<Info>, String> {
-    let want: std::collections::HashSet<&str> =
-        group_keys.iter().map(|s| s.as_str()).collect();
+    let want: std::collections::HashSet<&str> = group_keys.iter().map(|s| s.as_str()).collect();
     let mut ids = std::collections::HashSet::new();
     let mut found = 0;
     for g in &v.groups {
@@ -928,8 +955,7 @@ mod tests {
         let v = aggregate(&infos, 8, chrono::Utc::now());
         assert_eq!(v.groups.len(), 1);
         assert_eq!(v.groups[0].id_prefix, "11111111");
-        let selected =
-            select_for_quarantine(&v, &[v.groups[0].key.clone()], &infos).unwrap();
+        let selected = select_for_quarantine(&v, &[v.groups[0].key.clone()], &infos).unwrap();
         assert_eq!(selected.len(), 1);
         assert!(select_for_quarantine(&v, &["missing".into()], &infos).is_err());
     }

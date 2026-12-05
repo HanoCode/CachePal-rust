@@ -2,7 +2,7 @@
 
 > 目标：CachePal（Go + Wails）→ Rust + Tauri v2，UI 保持原样。
 > 数据来源：`frontend/runtime/callMap.ts`（205 个绑定调用）、`internal/core/`（40 个领域包）、
-> `internal/services/`（146 个导出方法）、DESIGN.md §8.2、mangodisk 参考架构。
+> `internal/services/`（146 个导出方法）、DESIGN.md §8.2、CachePal 参考架构。
 > 本文仅为清单与规划，不含实现代码。
 
 ---
@@ -187,7 +187,7 @@
 
 ## 4. 系统级能力（DESIGN §8.2 自认缺失 → Rust 版增量）
 
-| 能力 | 原项目 | mangodisk 参考 |
+| 能力 | 原项目 | CachePal 参考 |
 |---|---|---|
 | 托盘图标 + 菜单 | 未实现 | tray-icon + muda |
 | 关闭最小化到托盘 | `closeAction` 无代码读取 | close 事件拦截 + hide |
@@ -207,7 +207,7 @@ Dashboard · Home · CacheHub · CleanWorkbench · DiskAnalysis · Projects · L
 
 ---
 
-## 6. 架构目标（借鉴 mangodisk）
+## 6. 架构目标（借鉴 CachePal）
 
 ```
 src-tauri/

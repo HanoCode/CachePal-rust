@@ -210,6 +210,7 @@ export interface SkillInfo {
   linkValid: boolean;
   sizeBytes: number;
   fileCount: number;
+  lastFileActivityDaysAgo: number;
   hash?: string;
   issues: SkillIssue[];
   modified?: string;
@@ -446,6 +447,21 @@ export interface AiAgentsList {
   agents: AiAgentScan[];
   scannedAt: string;
   totalBytes: number;
+}
+
+export interface McpServerDeclaration {
+  name: string;
+  command?: string | null;
+  args: string[];
+  envKeys: string[];
+}
+
+export interface McpDeclarations {
+  source: string;
+  configPath: string;
+  available: boolean;
+  servers: McpServerDeclaration[];
+  error?: string | null;
 }
 
 /** 逐项清理结果。 */

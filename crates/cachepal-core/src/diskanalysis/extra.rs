@@ -5,9 +5,7 @@
 //! 快速路径只覆盖 Spotlight 已索引文件（失败显式返回不可用，绝不伪装成功），
 //! 增量状态 24 小时/7 天阈值语义一致，非缓存目录跳过只影响范围不影响正确性。
 
-use super::{
-    CancelToken, Coverage, DirNode, DirRecord, Entry, ScanOptions, ScanResult,
-};
+use super::{CancelToken, Coverage, DirNode, DirRecord, Entry, ScanOptions, ScanResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -66,7 +64,8 @@ pub struct ShallowResult {
 }
 
 /// 由平台实现提供的索引体积查询。返回值与 children 等长、下标一一对应。
-pub type QuickSource = Arc<dyn Fn(&Path, &[QuickChild]) -> Result<Vec<QuickSizes>, String> + Send + Sync>;
+pub type QuickSource =
+    Arc<dyn Fn(&Path, &[QuickChild]) -> Result<Vec<QuickSizes>, String> + Send + Sync>;
 
 fn find_tool(name: &str) -> Option<PathBuf> {
     for base in ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"] {
@@ -155,7 +154,8 @@ pub fn scan_shallow(
     mode: ShallowMode,
     quick: Option<&QuickSource>,
 ) -> Result<ShallowResult, String> {
-    let root = std::path::absolute(root).map_err(|e| format!("无法访问分析目标 {}: {e}", root.display()))?;
+    let root = std::path::absolute(root)
+        .map_err(|e| format!("无法访问分析目标 {}: {e}", root.display()))?;
     let meta = std::fs::symlink_metadata(&root)
         .map_err(|e| format!("无法访问分析目标 {}: {e}", root.display()))?;
     if !meta.is_dir() {
@@ -169,7 +169,8 @@ pub fn scan_shallow(
 }
 
 fn full_shallow(root: &Path, scanned_at: String) -> Result<ShallowResult, String> {
-    let ents = std::fs::read_dir(root).map_err(|e| format!("无法读取目录 {}: {e}", root.display()))?;
+    let ents =
+        std::fs::read_dir(root).map_err(|e| format!("无法读取目录 {}: {e}", root.display()))?;
     let mut res = ShallowResult {
         root: root.to_string_lossy().into_owned(),
         mode: ShallowMode::Shallow,
@@ -203,7 +204,12 @@ fn full_shallow(root: &Path, scanned_at: String) -> Result<ShallowResult, String
             logical_size: meta.len() as i64,
         };
         if ft.is_dir() {
-            let child = super::scan(&p, &ScanOptions { shallow: true }, &CancelToken::new(), None);
+            let child = super::scan(
+                &p,
+                &ScanOptions { shallow: true },
+                &CancelToken::new(),
+                None,
+            );
             match child {
                 Ok(child) => {
                     entry.bytes = child.total_bytes;
@@ -233,7 +239,8 @@ fn quick_shallow(
     scanned_at: String,
     quick: Option<&QuickSource>,
 ) -> Result<ShallowResult, String> {
-    let ents = std::fs::read_dir(root).map_err(|e| format!("无法读取目录 {}: {e}", root.display()))?;
+    let ents =
+        std::fs::read_dir(root).map_err(|e| format!("无法读取目录 {}: {e}", root.display()))?;
     let mut children = Vec::new();
     for ent in ents.flatten() {
         let p = ent.path();
@@ -248,9 +255,7 @@ fn quick_shallow(
             is_dir,
         });
     }
-    let source = quick
-        .cloned()
-        .unwrap_or_else(spotlight_quick_source);
+    let source = quick.cloned().unwrap_or_else(spotlight_quick_source);
     let sizes = source(root, &children).map_err(|_| ERR_QUICK_PATH_UNAVAILABLE.to_string())?;
     if sizes.len() != children.len() {
         return Err(ERR_QUICK_PATH_UNAVAILABLE.to_string());
@@ -363,11 +368,15 @@ impl IncrementalScanner {
 
     fn load_from(path: &Path) -> std::io::Result<IncrementalState> {
         let raw = std::fs::read_to_string(path)?;
-        serde_json::from_str(&raw).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        serde_json::from_str(&raw)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
     pub fn state(&self) -> IncrementalState {
-        self.state.lock().map(|s| s.clone()).unwrap_or_else(|_| IncrementalState::empty(""))
+        self.state
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_else(|_| IncrementalState::empty(""))
     }
 
     pub fn should_rescan(&self, dir: &str) -> Result<bool, String> {
@@ -376,8 +385,7 @@ impl IncrementalScanner {
             return Err(format!("不是目录: {dir}"));
         }
         let mtime = meta.modified().map_err(|e| e.to_string())?;
-        let modified =
-            chrono::DateTime::<chrono::Utc>::from(mtime);
+        let modified = chrono::DateTime::<chrono::Utc>::from(mtime);
         let state = self.state.lock().map_err(|_| "状态锁失效".to_string())?;
         let Some(saved) = state.dir_states.get(dir) else {
             return Ok(true);
@@ -394,7 +402,12 @@ impl IncrementalScanner {
         Ok(diff > chrono::Duration::seconds(1))
     }
 
-    pub fn update_dir_state(&self, dir: &str, file_count: i64, total_bytes: i64) -> Result<(), String> {
+    pub fn update_dir_state(
+        &self,
+        dir: &str,
+        file_count: i64,
+        total_bytes: i64,
+    ) -> Result<(), String> {
         let meta = std::fs::metadata(dir).map_err(|e| format!("获取目录信息失败: {dir}: {e}"))?;
         let mtime = meta.modified().map_err(|e| e.to_string())?;
         {
@@ -471,14 +484,28 @@ impl IncrementalScanner {
 // ---------------------------------------------------------------------------
 
 const CACHE_KEYWORDS: &[&str] = &[
-    "cache", "caches", ".cache", "temp", "tmp", ".tmp", "log", "logs", "history",
-    "histories", "trash", ".trash", "recycle", "recycled", "thumbnails", "thumbs",
-    "previews", "preview",
+    "cache",
+    "caches",
+    ".cache",
+    "temp",
+    "tmp",
+    ".tmp",
+    "log",
+    "logs",
+    "history",
+    "histories",
+    "trash",
+    ".trash",
+    "recycle",
+    "recycled",
+    "thumbnails",
+    "thumbs",
+    "previews",
+    "preview",
 ];
 
 const SYSTEM_DIRS: &[&str] = &[
-    "/System", "/Library", "/usr", "/bin", "/sbin", "/private", "/dev", "/etc", "/tmp",
-    "/var",
+    "/System", "/Library", "/usr", "/bin", "/sbin", "/private", "/dev", "/etc", "/tmp", "/var",
 ];
 
 const SKIP_DIRS: &[&str] = &[
@@ -578,9 +605,13 @@ impl SmartCacheScanner {
     }
 
     /// 只扫描缓存目录，返回有界结果与统计。
-    pub fn scan_cache_only(&self, cancel: &CancelToken) -> Result<(ScanResult, CacheScanStats), String> {
+    pub fn scan_cache_only(
+        &self,
+        cancel: &CancelToken,
+    ) -> Result<(ScanResult, CacheScanStats), String> {
         let root = std::path::absolute(&self.root).map_err(|e| e.to_string())?;
-        let meta = std::fs::symlink_metadata(&root).map_err(|e| format!("无法访问分析目标 {}: {e}", root.display()))?;
+        let meta = std::fs::symlink_metadata(&root)
+            .map_err(|e| format!("无法访问分析目标 {}: {e}", root.display()))?;
         if !meta.is_dir() {
             return Err(format!("分析目标不是目录: {}", root.display()));
         }
@@ -588,7 +619,16 @@ impl SmartCacheScanner {
         let mut coverage = Coverage::default();
         let mut dirs = Vec::new();
         let mut entries = Vec::new();
-        self.walk(&root, &root, 0, cancel, &mut stats, &mut coverage, &mut dirs, &mut entries)?;
+        self.walk(
+            &root,
+            &root,
+            0,
+            cancel,
+            &mut stats,
+            &mut coverage,
+            &mut dirs,
+            &mut entries,
+        )?;
 
         let total_bytes = entries.iter().map(|e: &Entry| e.bytes).sum();
         let total_entry_count = entries.iter().map(|e| e.file_count).sum();
@@ -659,7 +699,10 @@ impl SmartCacheScanner {
                     child_dirs.push(p);
                 }
             } else if ft.is_file() {
-                let size = ent.metadata().map(|m| super::allocated(&m) as i64).unwrap_or(0);
+                let size = ent
+                    .metadata()
+                    .map(|m| super::allocated(&m) as i64)
+                    .unwrap_or(0);
                 bytes += size;
                 files += 1;
                 if is_cache {
@@ -698,7 +741,16 @@ impl SmartCacheScanner {
                 continue;
             }
             let _ = root;
-            self.walk(root, &child, depth + 1, cancel, stats, coverage, dirs, entries)?;
+            self.walk(
+                root,
+                &child,
+                depth + 1,
+                cancel,
+                stats,
+                coverage,
+                dirs,
+                entries,
+            )?;
         }
         Ok(())
     }
@@ -731,7 +783,9 @@ pub struct SimpleOptimizedScanner {
 
 impl SimpleOptimizedScanner {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2);
         Self {
             root: root.into(),
             max_workers: cpus * 2,
@@ -744,7 +798,11 @@ impl SimpleOptimizedScanner {
     }
 
     /// 并行扫描多个目录；单点失败不中止其余目录。
-    pub fn parallel_scan(&self, dirs: &[PathBuf], cancel: &CancelToken) -> (HashMap<String, ScanResult>, Vec<String>) {
+    pub fn parallel_scan(
+        &self,
+        dirs: &[PathBuf],
+        cancel: &CancelToken,
+    ) -> (HashMap<String, ScanResult>, Vec<String>) {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let next = AtomicUsize::new(0);
         let results = Mutex::new(HashMap::new());
@@ -752,20 +810,22 @@ impl SimpleOptimizedScanner {
         let workers = self.max_workers.max(1).min(dirs.len().max(1));
         std::thread::scope(|scope| {
             for _ in 0..workers {
-                scope.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::SeqCst);
-                    if i >= dirs.len() {
-                        break;
-                    }
-                    match super::scan(&dirs[i], &ScanOptions { shallow: false }, cancel, None) {
-                        Ok(r) => {
-                            if let Ok(mut map) = results.lock() {
-                                map.insert(dirs[i].to_string_lossy().into_owned(), r);
-                            }
+                scope.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::SeqCst);
+                        if i >= dirs.len() {
+                            break;
                         }
-                        Err(e) => {
-                            if let Ok(mut errs) = errors.lock() {
-                                errs.push(format!("扫描目录 {} 失败: {e}", dirs[i].display()));
+                        match super::scan(&dirs[i], &ScanOptions { shallow: false }, cancel, None) {
+                            Ok(r) => {
+                                if let Ok(mut map) = results.lock() {
+                                    map.insert(dirs[i].to_string_lossy().into_owned(), r);
+                                }
+                            }
+                            Err(e) => {
+                                if let Ok(mut errs) = errors.lock() {
+                                    errs.push(format!("扫描目录 {} 失败: {e}", dirs[i].display()));
+                                }
                             }
                         }
                     }
@@ -794,7 +854,11 @@ impl SimpleOptimizedScanner {
     fn estimate_by_sampling(&self) -> Result<i64, String> {
         let mut total = 0i64;
         let mut count = 0i64;
-        for entry in walkdir::WalkDir::new(&self.root).max_depth(3).into_iter().flatten() {
+        for entry in walkdir::WalkDir::new(&self.root)
+            .max_depth(3)
+            .into_iter()
+            .flatten()
+        {
             if entry.file_type().is_file() {
                 total += entry.metadata().map(|m| m.len() as i64).unwrap_or(0);
                 count += 1;
@@ -826,7 +890,9 @@ impl SimpleOptimizedScanner {
     }
 
     pub fn optimize_configuration(&mut self) {
-        let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2);
         self.max_workers = (cpus * 2).max(2);
         self.batch_size = 100;
     }
@@ -860,7 +926,10 @@ impl Default for OptimizerConfig {
             incremental_enabled: true,
             system_tools_enabled: true,
             cache_only_enabled: true,
-            max_workers: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) * 2,
+            max_workers: std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                * 2,
         }
     }
 }
@@ -911,7 +980,10 @@ impl ScanOptimizer {
                 .join("cachepal")
                 .join("scan_optimizer")
                 .join("incremental_state.json");
-            Some(IncrementalScanner::new(&root.to_string_lossy(), state_path)?)
+            Some(IncrementalScanner::new(
+                &root.to_string_lossy(),
+                state_path,
+            )?)
         } else {
             None
         };
@@ -936,8 +1008,10 @@ impl ScanOptimizer {
             ScanMode::Incremental => self.scan_incremental()?,
             ScanMode::CacheOnly => self.scan_cache_only(cancel)?,
             ScanMode::Hybrid => self.scan_hybrid(cancel)?,
-            ScanMode::Full => super::scan(&self.root, &ScanOptions { shallow: false }, cancel, None)
-                .map_err(|e| e.to_string())?,
+            ScanMode::Full => {
+                super::scan(&self.root, &ScanOptions { shallow: false }, cancel, None)
+                    .map_err(|e| e.to_string())?
+            }
         };
         let elapsed = start.elapsed();
         if let Ok(mut stats) = self.stats.lock() {
@@ -947,9 +1021,8 @@ impl ScanOptimizer {
             stats.last_scan_mode = Some(chosen);
             stats.last_scan_duration_ms = elapsed.as_millis() as i64;
             let total = stats.total_scans.max(1);
-            stats.avg_scan_time_ms = (stats.avg_scan_time_ms * (total - 1)
-                + elapsed.as_millis() as i64)
-                / total;
+            stats.avg_scan_time_ms =
+                (stats.avg_scan_time_ms * (total - 1) + elapsed.as_millis() as i64) / total;
             *stats
                 .mode_usage
                 .entry(mode_name(chosen).to_string())
@@ -1005,8 +1078,13 @@ impl ScanOptimizer {
             stats.incremental_hits += 1;
             stats.cache_hits += 1;
         }
-        let result = super::scan(&self.root, &ScanOptions { shallow: false }, &CancelToken::new(), None)
-            .map_err(|e| e.to_string())?;
+        let result = super::scan(
+            &self.root,
+            &ScanOptions { shallow: false },
+            &CancelToken::new(),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
         if let Some(inc) = &self.incremental {
             let _ = inc.update_dir_state(&root, result.total_entry_count, result.total_bytes);
         }
@@ -1039,7 +1117,6 @@ fn mode_name(mode: ScanMode) -> &'static str {
         ScanMode::Hybrid => "hybrid",
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // 系统工具
@@ -1100,9 +1177,7 @@ impl SystemTools {
             loop {
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        let out = child
-                            .wait_with_output()
-                            .map_err(|e| e.to_string())?;
+                        let out = child.wait_with_output().map_err(|e| e.to_string())?;
                         if !status.success() {
                             return Err(format!(
                                 "du 命令失败: {}: {}",
@@ -1138,7 +1213,11 @@ impl SystemTools {
     }
 
     /// 查找大于等于 threshold 的常规文件，按大小降序。
-    pub fn find_large_files(&self, root: &Path, threshold: i64) -> Result<Vec<LargeFileInfo>, String> {
+    pub fn find_large_files(
+        &self,
+        root: &Path,
+        threshold: i64,
+    ) -> Result<Vec<LargeFileInfo>, String> {
         let meta = std::fs::symlink_metadata(root)
             .map_err(|e| format!("根目录不存在: {}: {e}", root.display()))?;
         if !meta.is_dir() {
@@ -1239,7 +1318,6 @@ impl HybridScanner {
             .map_err(|e| e.to_string())
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // 会话表与余量分页
@@ -1355,7 +1433,11 @@ mod tests {
         ] {
             assert!(cp.is_likely_cache_dir(p), "{p}");
         }
-        for p in ["/Users/test/Documents", "/System/Library", "/Users/test/Downloads"] {
+        for p in [
+            "/Users/test/Documents",
+            "/System/Library",
+            "/Users/test/Downloads",
+        ] {
             assert!(!cp.is_likely_cache_dir(p), "{p}");
         }
         assert!(cp.should_skip_dir("/System"));

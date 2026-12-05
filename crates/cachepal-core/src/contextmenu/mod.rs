@@ -89,7 +89,10 @@ pub const SCAN_TARGETS: &[(&str, &str)] = &[
     ("library", r"LibraryFolder\Background\shell"),
     ("file", r"*\shellex\ContextMenuHandlers"),
     ("folder", r"Directory\shellex\ContextMenuHandlers"),
-    ("background", r"Directory\Background\shellex\ContextMenuHandlers"),
+    (
+        "background",
+        r"Directory\Background\shellex\ContextMenuHandlers",
+    ),
     ("folder", r"Folder\shellex\ContextMenuHandlers"),
     ("drive", r"Drive\shellex\ContextMenuHandlers"),
     ("file", r"AllFilesystemObjects\shellex\ContextMenuHandlers"),
@@ -127,7 +130,9 @@ pub fn is_deletable_subpath(subpath: &str) -> bool {
 
 /// 判断子路径是否是 COM 处理器位置。
 pub fn is_com_handler_path(subpath: &str) -> bool {
-    subpath.to_ascii_lowercase().contains(r"\shellex\contextmenuhandlers")
+    subpath
+        .to_ascii_lowercase()
+        .contains(r"\shellex\contextmenuhandlers")
 }
 
 /// 展开命令/路径里的 `%NAME%` 环境变量；未定义变量原样保留。
@@ -308,23 +313,49 @@ pub fn handler_clsid(key_name: &str, default_value: &str) -> String {
 
 /// 扫描注册表右键菜单条目。非 Windows 平台返回空结果。
 pub fn scan() -> ScanResult {
+    scan_with(&crate::scan::CancelToken::default(), None)
+}
+
+/// 可取消版本：每个注册表项、每次外部 reg 查询都检查取消。
+/// progress(done, total, current) 按 root × target 边界报告。
+pub fn scan_with(
+    cancel: &crate::scan::CancelToken,
+    progress: Option<&dyn Fn(usize, usize, &str)>,
+) -> ScanResult {
     let start = std::time::Instant::now();
     let mut out = ScanResult::default();
     if !cfg!(target_os = "windows") {
         return out;
     }
+    let total = 2 * SCAN_TARGETS.len();
+    let mut done = 0usize;
     for (root, base) in [("HKCU", "Software\\Classes"), ("HKLM", "Software\\Classes")] {
         for (scope, target) in SCAN_TARGETS {
+            if cancel.is_cancelled() {
+                return ScanResult::default();
+            }
+            done += 1;
+            if let Some(report) = progress {
+                report(done, total, &format!("{root}\\{base}\\{target}"));
+            }
             let subpath = format!("{base}\\{target}");
-            let Ok(keys) = reg_query_sub_keys(root, &subpath) else {
+            let Ok(keys) = reg_query_sub_keys_with(root, &subpath, cancel) else {
                 continue;
             };
             for key_name in keys {
+                if cancel.is_cancelled() {
+                    return ScanResult::default();
+                }
                 let full_subpath = format!("{subpath}\\{key_name}");
-                let command = reg_query_value(root, &full_subpath, "").unwrap_or_default();
+                let command =
+                    reg_query_value_with(root, &full_subpath, "", cancel).unwrap_or_default();
                 let exe_path = extract_exe_path(&command);
                 let exe_status = classify_exe_status(&exe_path);
-                out.invalid_count += if exe_status == ExeStatus::Missing { 1 } else { 0 };
+                out.invalid_count += if exe_status == ExeStatus::Missing {
+                    1
+                } else {
+                    0
+                };
                 out.entries.push(Entry {
                     id: format!("{root}||{full_subpath}"),
                     display_name: key_name.clone(),
@@ -344,16 +375,23 @@ pub fn scan() -> ScanResult {
             }
         }
     }
+    if cancel.is_cancelled() {
+        return ScanResult::default();
+    }
     out.entries
         .sort_by_key(|e| (status_rank(e.exe_status), e.id.clone()));
     out.scan_duration_ms = start.elapsed().as_millis() as i64;
+    if let Some(report) = progress {
+        report(total, total, "完成");
+    }
     out
 }
 
 fn is_system_protected(subpath: &str) -> bool {
     let lower = subpath.to_ascii_lowercase();
-    lower.contains(r"\shell\") && (lower.starts_with(r"software\classes\directory\shell\")
-        || lower.starts_with(r"software\classes\allfilesystemobjects\"))
+    lower.contains(r"\shell\")
+        && (lower.starts_with(r"software\classes\directory\shell\")
+            || lower.starts_with(r"software\classes\allfilesystemobjects\"))
 }
 
 fn risk_level(root: &str, key_name: &str) -> &'static str {
@@ -367,11 +405,16 @@ fn risk_level(root: &str, key_name: &str) -> &'static str {
     }
 }
 
-fn reg_query_sub_keys(root: &str, subpath: &str) -> Result<Vec<String>, String> {
-    let out = crate::executil::run(
+fn reg_query_sub_keys_with(
+    root: &str,
+    subpath: &str,
+    cancel: &crate::scan::CancelToken,
+) -> Result<Vec<String>, String> {
+    let out = crate::executil::run_cancellable(
         "reg",
         &["query", &format!("{root}\\{subpath}")],
         std::time::Duration::from_secs(20),
+        cancel,
     )?;
     let prefix = format!("{root}\\{subpath}\\");
     let mut names = Vec::new();
@@ -388,14 +431,24 @@ fn reg_query_sub_keys(root: &str, subpath: &str) -> Result<Vec<String>, String> 
     Ok(names)
 }
 
-fn reg_query_value(root: &str, subpath: &str, value_name: &str) -> Result<String, String> {
+fn reg_query_value_with(
+    root: &str,
+    subpath: &str,
+    value_name: &str,
+    cancel: &crate::scan::CancelToken,
+) -> Result<String, String> {
     let mut args = vec!["query".to_string(), format!("{root}\\{subpath}")];
     if !value_name.is_empty() {
         args.push("/v".into());
         args.push(value_name.to_string());
     }
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let out = crate::executil::run("reg", &refs, std::time::Duration::from_secs(20))?;
+    let out = crate::executil::run_cancellable(
+        "reg",
+        &refs,
+        std::time::Duration::from_secs(20),
+        cancel,
+    )?;
     for line in out.lines() {
         let line = line.trim();
         if let Some((k, v)) = line.split_once("    ") {
@@ -453,11 +506,17 @@ mod tests {
     #[test]
     fn deletable_subpath_whitelist() {
         assert!(is_deletable_subpath(r"Software\Classes\*\shell\Demo"));
-        assert!(is_deletable_subpath(r"Software\Classes\Directory\shellex\ContextMenuHandlers\Demo"));
+        assert!(is_deletable_subpath(
+            r"Software\Classes\Directory\shellex\ContextMenuHandlers\Demo"
+        ));
         // 只允许一级键名。
-        assert!(!is_deletable_subpath(r"Software\Classes\*\shell\Demo\Extra"));
+        assert!(!is_deletable_subpath(
+            r"Software\Classes\*\shell\Demo\Extra"
+        ));
         // 白名单之外的路径拒绝。
-        assert!(!is_deletable_subpath(r"Software\Microsoft\Windows\CurrentVersion\Run"));
+        assert!(!is_deletable_subpath(
+            r"Software\Microsoft\Windows\CurrentVersion\Run"
+        ));
         assert!(!is_deletable_subpath(r"Software\Classes\*\shellx\Demo"));
     }
 
@@ -468,7 +527,10 @@ mod tests {
             r"C:\Program Files\App\app.exe"
         );
         // 未加引号且文件不存在时按首 token 原样返回（与 Go 版一致，含尾逗号）。
-        assert_eq!(extract_exe_path(r"C:\Tools\app.exe, --flag"), r"C:\Tools\app.exe,");
+        assert_eq!(
+            extract_exe_path(r"C:\Tools\app.exe, --flag"),
+            r"C:\Tools\app.exe,"
+        );
         // 委托执行器判不出 → 空（Unknown），不等于「文件不存在」。
         assert_eq!(extract_exe_path(r"rundll32.exe foo.dll,Entry"), "");
         assert_eq!(extract_exe_path(""), "");
@@ -477,7 +539,10 @@ mod tests {
     #[test]
     fn exe_status_is_three_state() {
         assert_eq!(classify_exe_status(""), ExeStatus::Unknown);
-        assert_eq!(classify_exe_status("/definitely/not/here.exe"), ExeStatus::Missing);
+        assert_eq!(
+            classify_exe_status("/definitely/not/here.exe"),
+            ExeStatus::Missing
+        );
         assert_eq!(classify_exe_status("/bin/sh"), ExeStatus::Ok);
     }
 

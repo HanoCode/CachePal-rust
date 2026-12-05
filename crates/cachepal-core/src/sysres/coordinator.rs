@@ -1,6 +1,6 @@
 //! 常驻采样协调器：派发到期查询、接受完成结果、发布最新快照。
 //!
-//! 移植自 mangodisk `runtime/coordinator.rs` 的主循环模式：
+//! 移植自 CachePal `runtime/coordinator.rs` 的主循环模式：
 //! - dispatch 到期源 → 阻塞等待事件（带 wait_ms 超时）→ accept 完成结果
 //!   → primary 指标过期时把对应槽位置为 stale；
 //! - presentation.publish() 只在 wake 或完成结果真正更新读数后调用；
@@ -32,8 +32,7 @@ pub struct AtomicFlag(std::sync::atomic::AtomicBool);
 
 impl AtomicFlag {
     pub fn set(&self, value: bool) {
-        self.0
-            .store(value, std::sync::atomic::Ordering::Release);
+        self.0.store(value, std::sync::atomic::Ordering::Release);
     }
     pub fn get(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::Acquire)
@@ -81,10 +80,7 @@ impl Presentation {
         std::thread::spawn(move || {
             while events.recv().is_ok() {
                 // 只发布最新读数：被阻塞的展示不会导致排队重放。
-                let reading = latest
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
+                let reading = latest.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 notify(&reading);
                 *published.lock().unwrap_or_else(|e| e.into_inner()) = reading;
             }

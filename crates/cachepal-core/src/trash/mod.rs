@@ -307,8 +307,8 @@ fn wide_nul(s: &str) -> Vec<u16> {
 #[cfg(target_os = "windows")]
 fn recycle_one(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
-        SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
-        FOF_NOERRORUI, FOF_SILENT,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
     };
 
     let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
@@ -434,7 +434,9 @@ fn restore_windows(entry: &Entry) -> Result<(), String> {
         let mut meta = PathBuf::new();
         if let (Some(dir), Some(base)) = (
             recycled.parent(),
-            recycled.file_name().map(|s| s.to_string_lossy().into_owned()),
+            recycled
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned()),
         ) && let Some(rest) = base.strip_prefix("$R")
         {
             meta = dir.join(format!("$I{rest}"));

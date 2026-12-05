@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronRight, Copy, Download, ExternalLink, Loader2, Refr
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
 import { Modal } from "@/components/Modal";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { BreadcrumbBack } from "@/components/BreadcrumbBack";
 import { EmptyState } from "@/components/EmptyState";
 import { ToolEmptyState } from "@/components/FileScanIntro";
@@ -463,7 +464,28 @@ export function UninstallView({ updates, onRescanUpdates }: { updates: AppUpdate
           }
         />
       ) : (
-        filteredApps.map((app) => {
+        <>
+          {apps.length > 0 && (
+            <AIAnalysisCard
+              mode="result"
+              domain="uninstall"
+              scanResult={{ apps }}
+              compact
+              onAdvice={(advice) => {
+                // 查看/导航：定位到匹配的应用并打开详情。快照只送名字，按名字匹配。
+                if (advice.action === "show_details" || advice.action === "navigate_to") {
+                  const app = apps.find((item) => item.name === advice.target);
+                  if (app) {
+                    setDetail(app);
+                    void loadSize(app.path);
+                  }
+                } else if (advice.action === "run_scan") {
+                  void refreshScan();
+                }
+              }}
+            />
+          )}
+          {filteredApps.map((app) => {
           const blocked = app.running || app.protected || !app.canUninstall;
           const update = updateMap.get(app.path);
           return (
@@ -524,10 +546,11 @@ export function UninstallView({ updates, onRescanUpdates }: { updates: AppUpdate
             </div>
           );
         })
-      )}
-      {filteredApps.length === 0 && !loading && (
-        <ToolEmptyState title={tt("没有发现已安装应用")} description={tt("重新扫描或调整筛选条件后查看结果。")} action={<Button variant="primary" icon={RefreshCw} onClick={refreshScan}>{tt("重新扫描")}</Button>} />
-      )}
+        }
+        {filteredApps.length === 0 && !loading && (
+          <ToolEmptyState title={tt("没有发现已安装应用")} description={tt("重新扫描或调整筛选条件后查看结果。")} action={<Button variant="primary" icon={RefreshCw} onClick={refreshScan}>{tt("重新扫描")}</Button>} />
+        )}
+      </>)}
     </ToolPageShell>
     <Drawer open={detail !== null} onClose={() => setDetail(null)} title={
         <BreadcrumbBack parent={tt("nav.uninstall")} current={detail?.name ?? tt("应用详情")} onBack={() => setDetail(null)} size={12} />

@@ -5,7 +5,7 @@
 //! Windows 注册表 DisplayName 高度一致，PackageIdentifier 与 Uninstall 子键名
 //! 精确相等，优先级更高。因此匹配分级、逐级降级，置信度随结果返回。
 
-use super::{Catalog, Cask, Kind, Winget};
+use super::{Cask, Catalog, Kind, Winget};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -116,11 +116,11 @@ impl Index {
             if !w.publisher.is_empty() {
                 // 键是「发布商标识首段 + 包名」：PackageIdentifier 首段（如
                 // "Microsoft"）为主，Publisher 首词备用（如 "Mozilla"）。
-                let mut keys = vec![w
-                    .id
-                    .split_once('.')
-                    .map(|(a, _)| a.to_string())
-                    .unwrap_or_default()];
+                let mut keys = vec![
+                    w.id.split_once('.')
+                        .map(|(a, _)| a.to_string())
+                        .unwrap_or_default(),
+                ];
                 if let Some(first) = w.publisher.split_whitespace().next() {
                     keys.push(first.to_string());
                 }
@@ -157,9 +157,7 @@ impl Index {
     /// 主平台未命中时尝试另一套链路；两级命中都要求置信度至少 medium。
     pub fn lookup(&self, platform: &str, q: &Query) -> Option<Match> {
         if platform == "windows" {
-            return self
-                .lookup_windows(q)
-                .or_else(|| self.lookup_darwin(q));
+            return self.lookup_windows(q).or_else(|| self.lookup_darwin(q));
         }
         self.lookup_darwin(q).or_else(|| self.lookup_windows(q))
     }

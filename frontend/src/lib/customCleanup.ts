@@ -1,4 +1,4 @@
-/** MangoDisk-compatible custom cleanup rule drafts (shared by all scan pages). */
+/** CachePal-compatible custom cleanup rule drafts (shared by all scan pages). */
 import type {
   CustomCleanupPreferencesDTO,
   CustomCleanupRuleDTO,

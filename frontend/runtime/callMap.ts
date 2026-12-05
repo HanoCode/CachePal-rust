@@ -1,6 +1,18 @@
 // Wails 生成绑定里的数字调用号 → Tauri 命令名。
 // 后端替换真实实现时只需在 Rust 的 service_call 中按同名方法分派。
 export const CALL_MAP: Record<string, string> = {
+  "4100000001": "AuditService.Matrix",
+  "4100000002": "AuditService.List",
+  "4100000003": "AuditService.Clear",
+  "4100000010": "ProjectsService.Environments",
+  "4100000020": "BehaviorMonitorService.Snapshot",
+  "4100000030": "SnapshotService.Export",
+  "4100000031": "SnapshotService.Import",
+  "4100000040": "AIAnalysisService.Analyze",
+  "4100000041": "AIAnalysisService.Feedback",
+  "4100000042": "AIAnalysisService.AnalyzeResult",
+  "4100000043": "AIAnalysisService.FeedbackStats",
+  "4100000044": "AIAnalysisService.AnalyzeCross",
   "5357786": "PanelService.PanelAction",
   "42234673": "DiskAnalysisService.StartScan",
   "67715164": "TaskService.ListResidues",

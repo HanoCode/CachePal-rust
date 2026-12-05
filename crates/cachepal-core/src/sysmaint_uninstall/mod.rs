@@ -83,26 +83,54 @@ pub struct ScanReport {
 /// 完全保护的 bundle ID 前缀/全名：显式列出，不做 com.apple.* 一刀切。
 pub const PROTECTED_PREFIXES: &[&str] = &[
     // Apple 系统核心
-    "com.apple.finder", "com.apple.dock", "com.apple.systemuiserver",
-    "com.apple.loginwindow", "com.apple.Safari", "com.apple.keychainaccess",
-    "com.apple.Terminal", "com.apple.systempreferences", "com.apple.mail",
-    "com.apple.MobileSMS", "com.apple.Notes", "com.apple.Photos",
-    "com.apple.reminders", "com.apple.iCal", "com.apple.AddressBook",
+    "com.apple.finder",
+    "com.apple.dock",
+    "com.apple.systemuiserver",
+    "com.apple.loginwindow",
+    "com.apple.Safari",
+    "com.apple.keychainaccess",
+    "com.apple.Terminal",
+    "com.apple.systempreferences",
+    "com.apple.mail",
+    "com.apple.MobileSMS",
+    "com.apple.Notes",
+    "com.apple.Photos",
+    "com.apple.reminders",
+    "com.apple.iCal",
+    "com.apple.AddressBook",
     // 密码管理器 / 凭据
-    "com.1password.1password", "com.bitwarden.desktop", "com.lastpass.LastPass",
+    "com.1password.1password",
+    "com.bitwarden.desktop",
+    "com.lastpass.LastPass",
     "org.keepassxc.keepassxc",
     // 聊天 / 云盘（数据在共享容器里，卸载应用本体也不该自动带走数据）
-    "com.tencent.xinWeChat", "com.tencent.QQ", "com.alibaba.DingTalk",
-    "com.ss.lark", "com.apple.sharing", "com.google.drive",
+    "com.tencent.xinWeChat",
+    "com.tencent.QQ",
+    "com.alibaba.DingTalk",
+    "com.ss.lark",
+    "com.apple.sharing",
+    "com.google.drive",
 ];
 
 /// 名称变体匹配的黑名单：通用词不生成变体，防误伤。
 const GENERIC_NAME_WORDS: &[&str] = &[
-    "app", "application", "tool", "tools",
-    "client", "server", "setup", "update",
-    "updater", "installer", "uninstaller",
-    "helper", "launch",
-    "browser", "editor", "player", "manager",
+    "app",
+    "application",
+    "tool",
+    "tools",
+    "client",
+    "server",
+    "setup",
+    "update",
+    "updater",
+    "installer",
+    "uninstaller",
+    "helper",
+    "launch",
+    "browser",
+    "editor",
+    "player",
+    "manager",
 ];
 
 /// bundle ID 是否处于完全保护列表。
@@ -152,8 +180,11 @@ fn save_ignored_orphans(set: &HashSet<String>) -> Result<(), String> {
     }
     let mut v: Vec<String> = set.iter().cloned().collect();
     v.sort();
-    std::fs::write(&p, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    std::fs::write(
+        &p,
+        serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 pub fn is_ignored_orphan(bundle_id: &str) -> bool {
@@ -223,7 +254,10 @@ pub fn read_app_bundle(path: &Path) -> App {
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .and_then(|d| chrono::DateTime::<chrono::Utc>::from_timestamp(d.as_secs() as i64, 0).map(|t| t.format("%Y-%m-%d").to_string()))
+            .and_then(|d| {
+                chrono::DateTime::<chrono::Utc>::from_timestamp(d.as_secs() as i64, 0)
+                    .map(|t| t.format("%Y-%m-%d").to_string())
+            })
             .unwrap_or_default();
         app.installed_at = date.clone();
         app.last_used_at = date;
@@ -265,7 +299,9 @@ pub fn installed_apps_with_report() -> (Vec<App>, ScanReport) {
         let dir = if Path::new(root).is_absolute() {
             PathBuf::from(root)
         } else {
-            home.as_ref().map(|h| h.join(root)).unwrap_or_else(|| PathBuf::from(root))
+            home.as_ref()
+                .map(|h| h.join(root))
+                .unwrap_or_else(|| PathBuf::from(root))
         };
         report.roots.push(dir.to_string_lossy().into_owned());
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -340,7 +376,10 @@ mod tests {
     #[test]
     fn extract_plist_string_works() {
         let xml = "<plist><key>CFBundleIdentifier</key><string>com.example.demo</string></plist>";
-        assert_eq!(extract_plist_string(xml, "CFBundleIdentifier"), "com.example.demo");
+        assert_eq!(
+            extract_plist_string(xml, "CFBundleIdentifier"),
+            "com.example.demo"
+        );
         assert_eq!(extract_plist_string(xml, "Missing"), "");
     }
 }

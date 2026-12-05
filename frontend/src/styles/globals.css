@@ -195,6 +195,22 @@
     }
 }
 
+/* 菜单栏弹窗：透明 WebView 上只绘制圆角卡片本体，四角为真实透明。 */
+html:has(.tray-panel),
+html:has(.tray-panel) body {
+    background: transparent;
+}
+html:has(.tray-panel) body::before,
+html:has(.tray-panel) body::after {
+    display: none;
+}
+.tray-panel {
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 10px 32px rgb(0 0 0 / 18%);
+    background: var(--bg);
+}
+
 /* Focus rings only during keyboard navigation (§5 edge cases). */
 @layer utilities {
     .focus-ring:focus-visible {
@@ -841,7 +857,7 @@
     color: var(--text-secondary);
 }
 
-/* ── 磁盘空间分析 treemap：mangodisk 式相邻边与分级标签 ──────────────
+/* ── 磁盘空间分析 treemap：CachePal 式相邻边与分级标签 ──────────────
    色块负责空间关系，颜色只分隔相邻区域；细节交给 hover 提示。 */
 .treemap-tile {
     border-color: color-mix(in srgb, var(--surface) 72%, transparent);

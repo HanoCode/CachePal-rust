@@ -4,18 +4,24 @@
 //! 可用；可选的 AI 通道只发送元数据（绝不含文件内容），任何失败都静默回退
 //! 到规则文案。AI 输出必须过「只解释」闸门，含执行建议即整条丢弃。
 
+mod analysis;
 mod client;
 mod startup;
 mod system_analysis;
 
-pub use client::{validate_endpoint, AiClient, Delta, StreamUsage};
+pub use analysis::{
+    Action, Advice, AdviceRisk, AnalysisResult, AnalysisSnapshot, AnalysisStatus, Domain,
+    Feedback, Fact, Usage, analyze, cap_facts, deterministic_advice, deterministic_rescan,
+    parse_advice, target_allowed,
+};
+pub use analysis::{ANALYSIS_SCHEMA_VERSION, KNOWN_PAGE_TARGETS};
+pub use client::{AiClient, Delta, StreamUsage, ask_text, summary_text, validate_endpoint};
 pub use startup::{
-    rule_startup_explanation, startup_overview, startup_item, StartupExplanation,
-    StartupItemMeta, StartupOverviewContext, validate_startup_explanation,
-    validate_startup_overview,
+    StartupExplanation, StartupItemMeta, StartupOverviewContext, rule_startup_explanation,
+    startup_item, startup_overview, validate_startup_explanation, validate_startup_overview,
 };
 pub use system_analysis::{
-    analyze_system, AnalysisType, Suggestion, SystemAnalysisContext, SystemAnalysisResult,
+    AnalysisType, Suggestion, SystemAnalysisContext, SystemAnalysisResult, analyze_system,
 };
 
 use serde::{Deserialize, Serialize};
@@ -30,9 +36,19 @@ pub const FOUR_PART_FIELDS: [(&str, &str); 4] = [
 
 /// AI 解释中不得出现的执行建议措辞。
 pub const EXECUTION_ADVICE_PHRASES: &[&str] = &[
-    "建议清理", "建议删除", "推荐清理", "推荐删除", "可以删除",
-    "应该删除", "应当清理", "应立即删除", "尽快清理", "无需保留",
-    "可以安全删除", "建议清空", "应该清理",
+    "建议清理",
+    "建议删除",
+    "推荐清理",
+    "推荐删除",
+    "可以删除",
+    "应该删除",
+    "应当清理",
+    "应立即删除",
+    "尽快清理",
+    "无需保留",
+    "可以安全删除",
+    "建议清空",
+    "应该清理",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -87,17 +103,37 @@ pub struct AiExplainContext {
     pub impact: String,
     #[serde(rename = "ageDays", default)]
     pub age_days: i64,
-    #[serde(rename = "rebuildCost", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "rebuildCost",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub rebuild_cost: String,
-    #[serde(rename = "rebuildCostNote", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "rebuildCostNote",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub rebuild_cost_note: String,
-    #[serde(rename = "requiresNetwork", default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        rename = "requiresNetwork",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub requires_network: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
-    #[serde(rename = "affectsLoginState", default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        rename = "affectsLoginState",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub affects_login_state: bool,
-    #[serde(rename = "postCleanHint", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "postCleanHint",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub post_clean_hint: String,
 }
 
@@ -120,7 +156,11 @@ pub fn from_rule(m: &AiExplainContext) -> Explanation {
     let what = format!("{}（{}）", m.name, kind_label(&m.kind));
     let mut purpose = format!(
         "属于 {} 分类的本地数据",
-        if m.category.is_empty() { "常规" } else { &m.category }
+        if m.category.is_empty() {
+            "常规"
+        } else {
+            &m.category
+        }
     );
     if !m.impact.is_empty() {
         purpose.push('；');
@@ -167,7 +207,9 @@ pub fn from_rule(m: &AiExplainContext) -> Explanation {
 pub fn four_part_prompt(m: &AiExplainContext) -> String {
     let mut b = String::new();
     b.push_str("只输出 JSON，字段 what/purpose/risk/keepImpact，每项不超过 60 字。\n");
-    b.push_str("严格按四要素解释：what=是什么，purpose=干什么用，risk=风险，keepImpact=保留影响。\n");
+    b.push_str(
+        "严格按四要素解释：what=是什么，purpose=干什么用，risk=风险，keepImpact=保留影响。\n",
+    );
     b.push_str("只描述事实、后果与代价；禁止输出「建议清理」「建议删除」「可以删除」「应该删除」「无需保留」等执行建议，");
     b.push_str("也不要给出清理与否的结论。\n");
     b.push_str("不要执行命令，不要访问文件，只根据以下元数据说明：\n");
@@ -292,7 +334,9 @@ pub struct SummaryContext {
 pub fn summary_prompt(m: &SummaryContext) -> String {
     let mut b = String::new();
     b.push_str("你只输出一段中文自然语言摘要（不超过 160 字），只描述事实与变化，禁止任何清理建议、删除指令、命令或结论。\n");
-    b.push_str("禁止出现：建议清理、建议删除、可以删除、应该清理、无需保留、尽快清理、应立即删除。\n");
+    b.push_str(
+        "禁止出现：建议清理、建议删除、可以删除、应该清理、无需保留、尽快清理、应立即删除。\n",
+    );
     b.push_str(&format!(
         "磁盘总量={}MB 当前可用={}MB 可清理上限={}MB 扫描来源数={}\n",
         m.disk_total_mb, m.disk_free_mb, m.reclaim_mb, m.source_count
@@ -307,7 +351,10 @@ pub fn summary_prompt(m: &SummaryContext) -> String {
         ));
     }
     if !m.growth_top.is_empty() && m.growth_mb > 0 {
-        b.push_str(&format!("近期增长最大来源={}（+{}MB）\n", m.growth_top, m.growth_mb));
+        b.push_str(&format!(
+            "近期增长最大来源={}（+{}MB）\n",
+            m.growth_top, m.growth_mb
+        ));
     }
     b.push_str("只基于上述数字说明：空间现状、主要由什么构成、近期发生了什么变化；不确定处明确说明，不得编造。");
     b

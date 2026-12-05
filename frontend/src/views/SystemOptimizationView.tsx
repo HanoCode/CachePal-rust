@@ -3,6 +3,7 @@ import { AlertTriangle, Check, HelpCircle, RefreshCw, Rocket, Shield, Sparkles, 
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
 import { Drawer } from "@/components/Drawer";
+import { AIAnalysisCard } from "@/components/AIAnalysisCard";
 import { BreadcrumbBack } from "@/components/BreadcrumbBack";
 import { ToolEmptyState } from "@/components/FileScanIntro";
 import { ToolPageShell, toolIconClass, toolRowClass, toolStatusClass, toolTabClass } from "@/components/ToolPageShell";
@@ -120,6 +121,26 @@ export function SystemOptimizationView() {
       </>}
     >
       {loading && <ScanState title={t("正在读取系统设置")} description={t("读取当前系统行为，变更后可重新扫描恢复")} rows={5} />}
+      {!loading && catalog && (
+        <div className="mb-3">
+          <AIAnalysisCard
+            mode="result"
+            domain="optimization"
+            scanResult={catalog}
+            compact
+            onAdvice={(advice) => {
+              if (advice.action === "show_details" || advice.action === "navigate_to") {
+                const item = catalog.items.find((i) => i.id === advice.target || i.name === advice.target);
+                if (item) {
+                  setDetail(item);
+                }
+              } else if (advice.action === "run_scan") {
+                void scan();
+              }
+            }}
+          />
+        </div>
+      )}
       {!loading && visible.map((item) => <OptimizationRow key={item.id} item={item} checked={draft.has(item.id)} pending={pending.some((change) => change.id === item.id)} disabled={saving} onChange={(value) => update(item, value)} onDetail={() => setDetail(item)} t={t} />)}
       {!loading && visible.length === 0 && (
         <ToolEmptyState

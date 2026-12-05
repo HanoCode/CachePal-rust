@@ -345,8 +345,18 @@ impl PrivacyService {
     }
 
     pub fn scan(&self) -> Value {
-        let result = self.engine.scan(&home().to_string_lossy()).unwrap_or_default();
-        serde_json::to_value(result).unwrap_or(Value::Null)
+        let token = crate::sysmaint::scan_token("privacy");
+        let reporter = crate::sysmaint::progress_reporter("privacy");
+        match self.engine.scan_with(
+            &home().to_string_lossy(),
+            &token,
+            Some(&reporter as &dyn Fn(usize, usize, &str)),
+        ) {
+            Ok(result) if !token.is_cancelled() => {
+                serde_json::to_value(result).unwrap_or(Value::Null)
+            }
+            _ => crate::sysmaint::cancelled_payload("privacy"),
+        }
     }
 
     pub fn prepare(&self, scan_id: &str, only: Vec<String>) -> Value {
@@ -374,12 +384,25 @@ impl PrivacyService {
 
     pub fn execute(&self, confirm: &Value) -> Value {
         let c = privacy::Confirmation {
-            plan_id: confirm.get("planId").and_then(Value::as_str).unwrap_or("").to_string(),
-            digest: confirm.get("digest").and_then(Value::as_str).unwrap_or("").to_string(),
+            plan_id: confirm
+                .get("planId")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            digest: confirm
+                .get("digest")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             item_ids: confirm
                 .get("itemIds")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.to_string()).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| s.to_string())
+                        .collect()
+                })
                 .unwrap_or_default(),
             second_confirm: confirm
                 .get("secondConfirm")
@@ -393,9 +416,7 @@ impl PrivacyService {
                 .unwrap_or_else(chrono::Utc::now),
         };
         match self.engine.execute(&c) {
-            Ok(result) => {
-                serde_json::to_value(result).unwrap_or(Value::Null)
-            }
+            Ok(result) => serde_json::to_value(result).unwrap_or(Value::Null),
             Err(e) => json!({"error": e}),
         }
     }
@@ -478,14 +499,7 @@ impl RuleStoreService {
             Ok(pack) => {
                 // 第三方包安装后先停用；官方清单验签通过的包才默认启用。
                 let enabled = false;
-                match rulestore::install_pack(
-                    &self.home,
-                    &pack,
-                    &sum,
-                    "local",
-                    false,
-                    enabled,
-                ) {
+                match rulestore::install_pack(&self.home, &pack, &sum, "local", false, enabled) {
                     Ok(r) => serde_json::to_value(r).unwrap_or(Value::Null),
                     Err(e) => json!({"ok": false, "error": e}),
                 }
@@ -668,7 +682,10 @@ impl UpdateService {
     /// 安装已暂存的新版本并重启。
     pub fn install(&self) -> Value {
         let staged = {
-            self.state.lock().map(|s| s.staged.clone()).unwrap_or_default()
+            self.state
+                .lock()
+                .map(|s| s.staged.clone())
+                .unwrap_or_default()
         };
         if staged.is_empty() {
             return json!({"ok": false, "error": "没有待安装的版本"});

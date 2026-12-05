@@ -68,25 +68,39 @@ export function UnifiedScanProgress({
 }: UnifiedScanProgressProps) {
   const t = useT();
   const localStart = useRef<number | null>(null);
-  const [, tick] = useState(0);
+  const elapsedAnchorMs = useRef(0);
+  const elapsedAnchorAt = useRef(0);
+  const [tickValue, setTickValue] = useState(0);
 
   // 本地计时兜底：进度事件可能稀疏，没有 elapsedMs 时也要让秒数走动。
+  // useEffect 依赖只跟「是否扫描」有关，避免每次 progress 更新都重建 timer。
   useEffect(() => {
     if (!progress) return;
-    if (localStart.current == null) localStart.current = Date.now();
-    const timer = setInterval(() => tick((n) => n + 1), 500);
+    if (localStart.current == null) localStart.current = performance.now();
+    const timer = setInterval(() => setTickValue((n) => n + 1), 500);
     return () => clearInterval(timer);
-  }, [progress]);
+  }, [Boolean(progress)]);
+
+  useEffect(() => {
+    const now = performance.now();
+    const backendMs = progress?.elapsedMs ?? 0;
+    const elapsed = backendMs > 0
+      ? backendMs
+      : startedAt
+        ? Math.max(0, Date.now() - startedAt)
+        : localStart.current == null
+          ? 0
+          : now - localStart.current;
+    elapsedAnchorMs.current = Math.max(elapsed, elapsedAnchorMs.current + Math.max(0, now - elapsedAnchorAt.current));
+    elapsedAnchorAt.current = now;
+  }, [progress?.elapsedMs, startedAt]);
 
   const elapsedSec = useMemo(() => {
-    const backendMs = progress?.elapsedMs ?? 0;
-    if (backendMs > 0) return Math.max(1, Math.round(backendMs / 1000));
-    if (startedAt) return Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    if (localStart.current) return Math.max(1, Math.round((Date.now() - localStart.current) / 1000));
-    return 1;
-    // tick 触发重算
+    const elapsedMs = elapsedAnchorMs.current + Math.max(0, performance.now() - elapsedAnchorAt.current);
+    return Math.max(1, Math.round(elapsedMs / 1000));
+    // tickValue 触发重算
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress, startedAt, tick]);
+  }, [tickValue, progress?.elapsedMs]);
 
   if (!progress) return null;
 

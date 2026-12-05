@@ -1,11 +1,11 @@
-//! 系统托盘：复刻原项目 app.go 的「左键面板 / 右键原生菜单 / 8 帧呼吸动效」。
+//! 系统托盘：右键原生菜单 / 8 帧呼吸动效；不再提供菜单栏弹窗。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::AppHandle;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
 
 use super::{prefs, window};
 
@@ -115,21 +115,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "tray.quit" => window::quit(app),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                rect,
-                ..
-            } = event
-            {
-                let app = tray.app_handle().clone();
-                let bounds = rect_bounds(&rect);
-                tauri::async_runtime::spawn(async move {
-                    window::toggle_panel(&app, bounds);
-                });
-            }
-        })
         .build(app)?;
     log::info!("tray_built visible_set={}", tray.set_visible(true).is_ok());
 
@@ -138,18 +123,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// 空闲态呼吸动效：主窗口不可见时回到静态首帧，与 app.go 一致。
-fn rect_bounds(rect: &tauri::Rect) -> Option<(f64, f64, f64, f64)> {
-    let (x, y) = match rect.position {
-        tauri::Position::Physical(p) => (p.x as f64, p.y as f64),
-        tauri::Position::Logical(p) => (p.x, p.y),
-    };
-    let (width, height) = match rect.size {
-        tauri::Size::Physical(s) => (s.width as f64, s.height as f64),
-        tauri::Size::Logical(s) => (s.width, s.height),
-    };
-    Some((x, y, width, height))
-}
-
 fn start_animation(app: &AppHandle, tray: tauri::tray::TrayIcon<tauri::Wry>) {
     let app = app.clone();
     std::thread::spawn(move || {

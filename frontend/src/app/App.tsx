@@ -349,6 +349,9 @@ function Sidebar({
   onOpenSettings,
   onOpenAbout,
   onOpenCommunity,
+  backgroundScanning,
+  backgroundScanPercent,
+  onShowScan,
 }: {
   view: View;
   onNavigate: (v: View) => void;
@@ -358,6 +361,9 @@ function Sidebar({
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onOpenCommunity: () => void;
+  backgroundScanning?: boolean;
+  backgroundScanPercent?: number | null;
+  onShowScan?: () => void;
 }) {
   const t = useT();
   // 侧栏进度指示只读全局扫描相位：切菜单后视图卸载，扫描仍在进行。
@@ -521,13 +527,25 @@ function Sidebar({
           </div>
         </nav>
         {/* 贴在侧栏右边缘外侧，与红绿灯垂直对齐，不参与侧栏宽度与折叠。 */}
-        <div className="absolute left-full top-[11px] z-20 ml-2">
+        <div className="absolute left-full top-[11px] z-20 ml-2 flex items-center gap-2">
           <ChromeButton
             label={collapsed ? t("top.expand") : t("top.collapse")}
             onClick={collapsed ? onExpand : onCollapse}
           >
             {collapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
           </ChromeButton>
+          {backgroundScanning && (
+            <button
+              type="button"
+              onClick={onShowScan}
+              aria-label={t("后台扫描中，点击查看进度")}
+              style={{ ["--wails-draggable" as string]: "no-drag" }}
+              className="focus-ring interactive flex h-[var(--control-h)] min-w-[var(--control-h)] items-center justify-center gap-1 rounded-lg border border-border bg-surface px-2 tabular text-xs text-text-secondary hover:text-accent"
+            >
+              <Loader2 size={13} className="animate-spin text-accent" />
+              {backgroundScanPercent !== null && <span>{backgroundScanPercent}%</span>}
+            </button>
+          )}
         </div>
       </div>
     </Tooltip.Provider>
@@ -709,6 +727,13 @@ export function App() {
   const clearScanError = useScanStore((s) => s.clearError);
   const scanBackground = useScanStore((s) => s.background);
   const setScanBackground = useScanStore((s) => s.setBackground);
+  // 只订阅派生出的百分比数字：订阅 progress 对象会让每次进度事件
+  // 重新执行整个 App 组件树（侧栏/顶栏/当前视图全部重渲染）。
+  const backgroundScanPercent = useScanStore((s) => {
+    const progress = s.progress;
+    if (!progress || progress.total <= 0) return null;
+    return Math.min(100, Math.round((progress.done / progress.total) * 100));
+  });
   const permissionPrompt = useScanStore((s) => s.permissionPrompt);
   const permissionPaths = useScanStore((s) => s.permissionPaths);
   const dismissPermissionPrompt = useScanStore((s) => s.dismissPermissionPrompt);
@@ -1135,6 +1160,12 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
         onOpenCommunity={() => setCommunityOpen(true)}
+        backgroundScanning={scanState === "scanning" && scanBackground && view.name !== "dashboard"}
+        backgroundScanPercent={backgroundScanPercent}
+        onShowScan={() => {
+          setView({ name: "dashboard" });
+          setScanBackground(false);
+        }}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -1268,22 +1299,6 @@ export function App() {
             </div>
           )}
         </PageShell>
-
-        {/* 后台扫描时，非概览页也能看到状态并一键回到进度。 */}
-        {scanState === "scanning" && scanBackground && view.name !== "dashboard" && (
-          <button
-            type="button"
-            onClick={() => {
-              setView({ name: "dashboard" });
-              setScanBackground(false);
-            }}
-            className="focus-ring interactive card fixed bottom-5 right-5 z-30 flex items-center gap-2 px-3 py-2"
-          >
-            <Loader2 size={15} className="animate-spin text-accent" />
-            <span className="text-sm font-medium">{t("后台扫描中")}</span>
-            <span className="text-xs text-text-muted">{t("查看进度")}</span>
-          </button>
-        )}
 
         {/* 清理结果条（苹果式“撤销”）。文件已移入废纸篓，撤销是真实恢复；永久删除时改为提示且不可撤销。 */}
         {undoToast && task.lastResult && (

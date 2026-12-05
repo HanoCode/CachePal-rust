@@ -3,8 +3,10 @@
 //! 这里使用 Rig 进行 LLM 调度，统一多模型接口。
 //! AI 对话/解释均通过 Rig Agent 实现，输出始终为只读建议。
 
-use std::fmt;
+use rig::providers::{ollama, openai};
 use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,71 +40,80 @@ pub struct AiMessageFront {
     pub content: String,
 }
 
-/// AI 聊天调度：通过 OpenAI-compatible HTTP 传输发送请求，返回纯文本结果。
-/// 这是对外暴露的入口，调用者（Tauri 命令）直接使用此函数。
+/// AI 聊天调度：通过 Rig Agent 发送请求，返回纯文本结果。
+/// Agent 不注册任何工具，因而 AI 永远不能通过这条路径触发清理操作。
 pub async fn chat(
     config: &AiProviderConfig,
     request: AiChatRequest,
 ) -> Result<AiChatResponse, AiError> {
-    // OpenAI-compatible 路径（涵盖 Ollama，因为 Ollama 也暴露 OpenAI-compatible API）。
-    // rig 的 Agent 调度属于后续完善项；此版本直接走 HTTP 传输保持行为确定。
-    let endpoint = config.endpoint.trim().trim_end_matches('/');
-    let url = format!("{endpoint}/v1/chat/completions");
-    let body = serde_json::json!({
-        "model": config.model,
-        "messages": request.messages.iter().map(|m| serde_json::json!({
-            "role": m.role_str,
-            "content": m.content,
-        })).collect::<Vec<_>>(),
-        "temperature": request.temperature,
-        "max_tokens": request.max_tokens,
-    });
-    let client = reqwest::Client::new();
-    let mut req = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .json(&body);
-    if !config.api_key.is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", config.api_key));
+    if config.model.trim().is_empty() {
+        return Err(AiError::Config("AI 模型不能为空".into()));
     }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| AiError::Transport(e.to_string()))?;
-    if resp.status() != reqwest::StatusCode::OK {
-        return Err(AiError::Http(
-            resp.status().as_u16(),
-            format!("chat completion failed at {url}"),
-        ));
-    }
-    let raw: serde_json::Value = resp.json().await.map_err(|e| AiError::Transport(e.to_string()))?;
-    let text = raw
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
-        .and_then(|m| m.get("content"))
-        .and_then(|t| t.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let usage = raw.get("usage").map(|u| AiUsage {
-        prompt_tokens: u
-            .get("prompt_tokens")
-            .and_then(|v| v.as_u64())
-            .unwrap_or_default(),
-        completion_tokens: u
-            .get("completion_tokens")
-            .and_then(|v| v.as_u64())
-            .unwrap_or_default(),
-        total_tokens: u
-            .get("total_tokens")
-            .and_then(|v| v.as_u64())
-            .unwrap_or_default(),
-    });
+    let preamble = system_prompt_from_messages(&request.messages);
+    let prompt = request.user_content();
+    let http = rig_http_client(config.timeout_ms)?;
+    let response = match config.provider {
+        AiProvider::Ollama => {
+            let client = ollama::OllamaConfig::new()
+                .with_base_url(&config.endpoint)
+                .with_api_key(config.api_key.clone())
+                .connect(http.clone());
+            let agent = rig::AgentBuilder::new(client.completion(&config.model))
+                .preamble(preamble)
+                .temperature(request.temperature.unwrap_or(0.2) as f64)
+                .max_tokens(request.max_tokens.unwrap_or(2048) as u64)
+                .build();
+            agent
+                .prompt(prompt)
+                .await
+                .map_err(|e| AiError::Transport(e.to_string()))?
+        }
+        AiProvider::OpenAiCompatible => {
+            let client = openai::OpenAIConfig::new(config.api_key.clone())
+                .with_base_url(normalize_openai_base_url(&config.endpoint))
+                .connect(http);
+            let agent = rig::AgentBuilder::new(client.chat(&config.model))
+                .preamble(preamble)
+                .temperature(request.temperature.unwrap_or(0.2) as f64)
+                .max_tokens(request.max_tokens.unwrap_or(2048) as u64)
+                .build();
+            agent
+                .prompt(prompt)
+                .await
+                .map_err(|e| AiError::Transport(e.to_string()))?
+        }
+    };
     Ok(AiChatResponse {
-        text,
+        text: response.output().to_string(),
         model: config.model.clone(),
-        usage,
+        usage: None,
     })
+}
+
+fn rig_http_client(timeout_ms: u64) -> Result<rig::http_client::ReqwestClient, AiError> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_millis(timeout_ms.max(100)))
+        .build()
+        .map(rig::http_client::ReqwestClient::from)
+        .map_err(|e| AiError::Config(format!("无法创建 AI HTTP 客户端: {e}")))
+}
+
+fn normalize_openai_base_url(endpoint: &str) -> String {
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    if endpoint.ends_with("/v1") {
+        endpoint.to_string()
+    } else {
+        format!("{endpoint}/v1")
+    }
+}
+
+fn system_prompt_from_messages(messages: &[AiMessageFront]) -> String {
+    messages
+        .iter()
+        .filter(|m| m.role_str.eq_ignore_ascii_case("system"))
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// 解释命令：固定系统提示，只解释不决策。
@@ -123,11 +134,15 @@ pub async fn ai_explain(
         },
     ];
 
-    chat(config, AiChatRequest {
-        messages,
-        temperature: None,
-        max_tokens: None,
-    }).await
+    chat(
+        config,
+        AiChatRequest {
+            messages,
+            temperature: None,
+            max_tokens: None,
+        },
+    )
+    .await
 }
 
 /// 系统提示：固定风格，永不偏离"AI 只建议不决策"的安全边界
@@ -156,6 +171,17 @@ pub struct AiChatRequest {
     pub temperature: Option<f32>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
+}
+
+impl AiChatRequest {
+    fn user_content(&self) -> String {
+        self.messages
+            .iter()
+            .filter(|m| !m.role_str.eq_ignore_ascii_case("system"))
+            .map(|m| format!("{}: {}", m.role_str, m.content))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

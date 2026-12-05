@@ -1,6 +1,6 @@
 //! 每次观测的采集时刻，独立于同一 worker 内的后续读取。
 //!
-//! 移植自 mangodisk `sampling_reading.rs`：freshness 用观测自己的时间戳
+//! 移植自 CachePal `sampling_reading.rs`：freshness 用观测自己的时间戳
 //! 和原生调用时长判定，过期结果不能伪装成新数据。
 
 use std::time::Instant;
@@ -52,8 +52,13 @@ pub struct ObservedResult<T, E> {
     pub duration_ms: u64,
 }
 
-/// 过期错误文案；与 mangodisk 的结构化格式一致。
-pub fn expired_error(now_ms: u64, sampled_at_ms: u64, duration_ms: u64, lifetime_ms: u64) -> String {
+/// 过期错误文案；与 CachePal 的结构化格式一致。
+pub fn expired_error(
+    now_ms: u64,
+    sampled_at_ms: u64,
+    duration_ms: u64,
+    lifetime_ms: u64,
+) -> String {
     format!(
         "sampling stage=validate reason=expired sampled_at_ms={sampled_at_ms} observed_at_ms={now_ms} duration_ms={duration_ms} freshness_ms={lifetime_ms}"
     )
@@ -83,7 +88,12 @@ impl FailedReading<String> {
     fn expired(now_ms: u64, sampled_at_ms: u64, duration_ms: u64, lifetime_ms: u64) -> Self {
         Self {
             kind: FailedKind::Expired,
-            value: Err(expired_error(now_ms, sampled_at_ms, duration_ms, lifetime_ms)),
+            value: Err(expired_error(
+                now_ms,
+                sampled_at_ms,
+                duration_ms,
+                lifetime_ms,
+            )),
             sampled_at_ms,
             duration_ms,
         }
@@ -133,11 +143,7 @@ impl<T, E> ObservedResult<T, E> {
 
     /// 过期成功结果失效为错误；错误结果永远保留原始语义
     /// （权限/不支持等不能被「过期」掩盖）。
-    pub fn result(
-        self,
-        now_ms: u64,
-        lifetime_ms: u64,
-    ) -> Result<T, ReadingFailure<E>> {
+    pub fn result(self, now_ms: u64, lifetime_ms: u64) -> Result<T, ReadingFailure<E>> {
         let fresh = self.fresh(now_ms, lifetime_ms);
         match self.value {
             Err(e) => Err(ReadingFailure::Native(FailedReading::native(

@@ -99,19 +99,19 @@ export function TrayPanel() {
 
   // 「概览」标签末尾追加的缓存状态卡：可回收量与磁盘分段条，全部来自后端扫描结果。
   const overviewExtra = (
-    <div className="card mt-3 rounded-xl border border-border bg-surface-2/30 p-2.5">
+    <div className="card mt-2 rounded-lg border border-border bg-surface-2/30 p-2">
       <div className="flex items-center justify-between">
-        <span className="text-md font-medium">{t("缓存状态")}</span>
-        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-2xs text-accent">
+        <span className="text-xs font-medium">{t("缓存状态")}</span>
+        <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-2xs text-accent">
           {scanning ? t("扫描中") : t("已就绪")}
         </span>
       </div>
-      <div className="mt-2 flex items-end justify-between gap-2">
+      <div className="mt-1.5 flex items-end justify-between gap-2">
         <div>
-          <div className="tabular text-2xl font-semibold leading-none">{formatBytes(reclaimable)}</div>
-          <div className="mt-1 text-xs text-text-muted">{t("可回收")}</div>
+          <div className="tabular text-lg font-semibold leading-none">{formatBytes(reclaimable)}</div>
+          <div className="mt-0.5 text-2xs text-text-muted">{t("可回收")}</div>
         </div>
-        <div className="text-right text-xs text-text-secondary">
+        <div className="text-right text-2xs text-text-secondary">
           {headerDisk ? `${t("可用")} ${formatBytes(headerDisk.freeBytes)}` : "—"}
           <div className="text-text-muted">{t("磁盘")} {headerDisk ? formatBytes(disk.totalBytes) : "—"}</div>
         </div>
@@ -177,20 +177,20 @@ export function TrayPanel() {
 
   return (
     <div className="tray-panel flex h-full w-full flex-col bg-[var(--bg)] text-text">
-      {/* 固定头部：横幅、品牌与快捷动作，不随正文滚动。 */}
-      <div className="shrink-0 p-3 pb-2">
+      {/* 固定头部：横幅与快捷动作，不随正文滚动。 */}
+      <div className="shrink-0 px-2.5 pb-1.5 pt-2.5">
         {/* 顶部横幅：更新状态为真实后端状态；无更新时展示实时的可回收量。 */}
         <div
-          className={`flex items-center gap-2.5 rounded-xl px-3 py-2 ${
+          className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 ${
             updateAvailable ? "bg-accent text-white" : "bg-[var(--dialog-warm)]"
           }`}
         >
-          {updateAvailable ? <Download size={18} /> : <Sparkles size={18} className="text-accent" />}
+          {updateAvailable ? <Download size={15} /> : <Sparkles size={15} className="text-accent" />}
           <div className="min-w-0 flex-1">
-            <div className="text-md font-semibold leading-tight">
+            <div className="truncate text-xs font-semibold leading-tight">
               {updateAvailable ? t("有可用更新") : t("CachePal 已就绪")}
             </div>
-            <div className="truncate text-xs opacity-80">
+            <div className="truncate text-2xs opacity-80">
               {updateAvailable
                 ? t("版本 {version}", { version: updateStatus?.latest || updateStatus?.current || "—" })
                 : summary
@@ -201,7 +201,7 @@ export function TrayPanel() {
           <button
             type="button"
             onClick={() => (updateAvailable ? act("update") : void startScan())}
-            className={`focus-ring interactive shrink-0 rounded-full px-3 py-1 text-2xs font-medium ${
+            className={`focus-ring interactive shrink-0 rounded-full px-2.5 py-0.5 text-2xs font-medium ${
               updateAvailable ? "bg-white text-accent" : "bg-accent text-white"
             }`}
           >
@@ -209,31 +209,29 @@ export function TrayPanel() {
           </button>
         </div>
 
-        <div className="flex flex-col items-center py-2">
-          <BrandMark variant={scanning ? "sweep" : "breathe"} size={42} />
-          <div className="mt-1 text-2xs tracking-wide text-text-muted">CachePal</div>
-        </div>
-
-        {/* 固定按钮宽度整行居中：面板 360px，5 个动作居中比铺满留白更均衡。 */}
-        <div className="flex justify-center gap-1.5">
-          {quickActions.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              aria-label={a.name}
-              onClick={a.onClick}
-              className="focus-ring interactive flex w-14 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface-2/40 py-1.5 text-text-secondary hover:border-accent/40 hover:bg-accent-soft hover:text-accent"
-            >
-              <a.icon size={16} />
-              <span className="w-full truncate text-center text-2xs">{a.label}</span>
-            </button>
-          ))}
+        {/* 快捷动作：与品牌同行，省去独立大图标区，面板更矮。 */}
+        <div className="mt-2 flex items-center gap-1.5">
+          <BrandMark variant={scanning ? "sweep" : "breathe"} size={24} />
+          <div className="flex flex-1 justify-end gap-1">
+            {quickActions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                aria-label={a.name}
+                onClick={a.onClick}
+                className="focus-ring interactive flex w-11 shrink-0 flex-col items-center gap-0.5 rounded-md border border-border bg-surface-2/40 py-1 text-text-secondary hover:border-accent/40 hover:bg-accent-soft hover:text-accent"
+              >
+                <a.icon size={13} />
+                <span className="w-full truncate text-center text-2xs">{a.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
       </div>
 
       {/* 正文：随系统状态 tab 切换，「定时」为末尾标签；超出面板高度时区域内滚动。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2 pt-1">
         <SystemStatusPanel
           sample={sample}
           info={info}
@@ -244,8 +242,8 @@ export function TrayPanel() {
       </div>
 
       {/* 固定底部：全局动作不随正文滚动。 */}
-      <div className="shrink-0 border-t border-border p-3 pt-2.5">
-        <div className="grid grid-cols-3 gap-2">
+      <div className="shrink-0 border-t border-border px-2.5 pb-2 pt-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           <Button variant="secondary" size="sm" icon={AppWindow} onClick={() => act("open")}>
             {t("主界面")}
           </Button>

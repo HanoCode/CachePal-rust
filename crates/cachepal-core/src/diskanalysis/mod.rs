@@ -9,7 +9,9 @@ use std::time::{Instant, UNIX_EPOCH};
 
 pub const VISIBLE_ENTRY_LIMIT: usize = 500;
 pub const REMAINDER_PAGE_SIZE: usize = 200;
+mod cache;
 mod extra;
+mod native;
 pub use extra::*;
 
 pub const SNAPSHOT_DIRS_LIMIT: usize = 200_000;
@@ -356,9 +358,12 @@ impl Walker {
         }
         agg.node.bytes = agg.bytes;
         agg.node.file_count = agg.files;
-        if let Some(r) = records.iter_mut().find(|r| r.path == dir.to_string_lossy()) {
-            r.bytes = agg.bytes;
-            r.file_count = agg.files;
+        // 每个目录入队时已分配唯一槽位，直接按索引回填；不要线性扫描 records。
+        if record_index < SNAPSHOT_DIRS_LIMIT {
+            if let Some(r) = records.get_mut(record_index) {
+                r.bytes = agg.bytes;
+                r.file_count = agg.files;
+            }
         }
         self.progress(dir, self.started, false);
         Ok(agg)
@@ -375,7 +380,7 @@ impl Walker {
 
 pub fn scan(
     root: &Path,
-    _options: &ScanOptions,
+    options: &ScanOptions,
     cancel: &CancelToken,
     emit: Option<ProgressCallback>,
 ) -> std::io::Result<ScanResult> {
@@ -387,6 +392,29 @@ pub fn scan(
             std::io::ErrorKind::InvalidInput,
             "分析目标不是目录",
         ));
+    }
+    if let Some(cached) = cache::try_reuse(&root, options) {
+        return Ok(cached);
+    }
+    let change_token = cache::capture_token(&root);
+
+    // 原生批量读取（macOS getattrlistbulk / Windows 目录布局流）自带并行 worker。
+    // shallow 语义由服务层投影，这里只走可移植遍历。
+    if !options.shallow {
+        if let Some(result) = native::scan_native(&root, cancel, emit.as_ref()) {
+            let result = result?;
+            if let Some(emit) = &emit {
+                emit(&Progress {
+                    current_path: result.root.clone(),
+                    files_checked: result.total_entry_count,
+                    bytes_scanned: result.total_bytes,
+                    elapsed_ms: start.elapsed().as_millis() as i64,
+                    finished: true,
+                });
+            }
+            cache::publish(&root, &result, options, change_token.clone());
+            return Ok(result);
+        }
     }
     let mut walker = Walker {
         root_dev: device(&meta),
@@ -410,7 +438,7 @@ pub fn scan(
     entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.path.cmp(&b.path)));
     let dirs_truncated = records.len() >= SNAPSHOT_DIRS_LIMIT;
     records.truncate(SNAPSHOT_DIRS_LIMIT);
-    Ok(ScanResult {
+    let result = ScanResult {
         scan_id: String::new(),
         root: root.to_string_lossy().into_owned(),
         scanned_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
@@ -422,7 +450,9 @@ pub fn scan(
         hierarchy: Some(root_agg.node),
         dirs: records,
         dirs_truncated,
-    })
+    };
+    cache::publish(&root, &result, options, change_token);
+    Ok(result)
 }
 
 #[derive(Debug, Clone, Serialize)]

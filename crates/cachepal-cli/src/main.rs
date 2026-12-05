@@ -45,6 +45,7 @@ fn run(args: &[String]) -> i32 {
         "mcp" => mcp::run(rest),
         "projects" => cmd_projects(rest),
         "attribution" => cmd_attribution(rest),
+        "audit" => cmd_audit(rest),
         "rules" => cmd_rules(rest),
         "version" => {
             println!("CachePal {VERSION}");
@@ -76,6 +77,7 @@ Usage:
   cachepal projects [--roots a,b] [--min-mb 50]  按项目汇总构建缓存，附 git 状态（只读）
   cachepal projects purge [--only p1,p2] [--include-review] [--yes]  清理合格项目的缓存
   cachepal attribution [--scope a,b]  空间归因账本：已用 / 可清理 / 受保护 / 未归因（只读）
+  cachepal audit [matrix|list|clear --yes]  读取或清空操作权限/审计台账
   cachepal rules list [--risk safe] [--category agent]  列出规则目录（只读）
   cachepal rules lint [--strict]  规则体检：路径失效 / 无可执行目标 / 结构问题（只读）
   cachepal rules stats [--top N]  本地规则命中率（只读，来自 GUI 扫描统计）
@@ -86,6 +88,31 @@ stdout 永远只有一份 JSON；诊断信息走 stderr。
 "#
     );
     0
+}
+
+fn cmd_audit(args: &[String]) -> i32 {
+    let sub = args.first().map(String::as_str).unwrap_or("list");
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("~"));
+    match sub {
+        "matrix" => emit(&json!(cachepal_core::audit::permission_matrix())),
+        "list" => emit(
+            &json!({"records": cachepal_core::audit::read(&cachepal_core::audit::default_path(&home))}),
+        ),
+        "clear" if args.iter().any(|a| a == "--yes") => emit(&match cachepal_core::audit::clear(
+            &cachepal_core::audit::default_path(&home),
+        ) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "error": e}),
+        }),
+        "clear" => {
+            eprintln!("cachepal audit clear requires --yes");
+            2
+        }
+        _ => {
+            eprintln!("cachepal audit: unknown subcommand {sub:?}");
+            2
+        }
+    }
 }
 
 /// 把文档写到 stdout；编码失败走 stderr 并返回非零码。
@@ -130,10 +157,7 @@ fn parse_flags(args: &[String], bool_flags: &[&str]) -> Result<Flags, String> {
         positional.push(a.clone());
         i += 1;
     }
-    Ok(Flags {
-        values,
-        positional,
-    })
+    Ok(Flags { values, positional })
 }
 
 impl Flags {
@@ -662,11 +686,7 @@ fn cmd_projects_list(args: &[String]) -> i32 {
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(cachepal_core::projects::MIN_PROJECT_MB);
     let registry = rule::builtin_registry();
-    let report = cachepal_core::projects::discover(
-        &registry,
-        &roots.to_vec(),
-        min_mb,
-    );
+    let report = cachepal_core::projects::discover(&registry, &roots.to_vec(), min_mb);
     emit(&serde_json::to_value(report).unwrap_or(Value::Null))
 }
 
@@ -759,7 +779,11 @@ fn cmd_rules_list(args: &[String]) -> i32 {
         .rules
         .iter()
         .filter(|r| all_platforms || r.applies_to(platform))
-        .filter(|r| risk.as_deref().map(|v| risk_name(r.risk) == v).unwrap_or(true))
+        .filter(|r| {
+            risk.as_deref()
+                .map(|v| risk_name(r.risk) == v)
+                .unwrap_or(true)
+        })
         .filter(|r| category.as_deref().map(|v| r.category == v).unwrap_or(true))
         .map(|r| {
             json!({
@@ -806,14 +830,7 @@ fn cmd_rules_lint(args: &[String]) -> i32 {
     if code != 0 {
         return code;
     }
-    if flags.has("strict")
-        && result
-            .counts
-            .get("error")
-            .copied()
-            .unwrap_or(0)
-            > 0
-    {
+    if flags.has("strict") && result.counts.get("error").copied().unwrap_or(0) > 0 {
         return 6;
     }
     0
@@ -827,7 +844,10 @@ fn cmd_rules_stats(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let top = flags.get("top").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20);
+    let top = flags
+        .get("top")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(20);
     let path = cachepal_core::rulestats::default_path(&cachepal_core::rulestats::state_dir());
     let report = cachepal_core::rulestats::load(&path);
     let mut rules = report.rules;
@@ -918,4 +938,3 @@ mod tests {
         assert_eq!(value["commands"].as_array().unwrap().len(), 3);
     }
 }
-
