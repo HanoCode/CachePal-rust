@@ -7,28 +7,27 @@ mod rendering;
 mod update;
 
 use super::{
-    directwrite,
+    DisplayStatus, Service, directwrite,
     layout::Bounds,
     position::{Edge, Environment},
     presentation::Column,
     shell_events,
     surface::Surface,
     visibility::Visibility,
-    DisplayStatus, Service,
 };
 use messages::procedure;
 use std::{
     cell::RefCell,
     ptr,
-    sync::{atomic::Ordering, Arc},
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
+    core::w,
 };
 
 pub(super) const UPDATE: u32 = WM_APP + 71;
@@ -121,7 +120,9 @@ pub(super) fn start(service: Arc<Service>) {
                 Err((stage, value)) => {
                     let failure = (parent as usize, stage, value);
                     if host_failure != Some(failure) {
-                        log::warn!("resident_taskbar_embedding_failed stage={stage} value={value} parent={parent:?} fallback=tray");
+                        log::warn!(
+                            "resident_taskbar_embedding_failed stage={stage} value={value} parent={parent:?} fallback=tray"
+                        );
                         host_failure = Some(failure);
                     }
                     service.publish(DisplayStatus::ShellUnavailable);
@@ -202,7 +203,11 @@ pub(super) fn start(service: Arc<Service>) {
             if host_failure.take().is_some() {
                 log::info!("resident_taskbar_embedding_recovered parent={parent:?}");
             }
-            log::info!("resident_taskbar_embedded hwnd={hwnd:?} parent={parent:?} shell={shell:?} dpi={} awareness={}", GetDpiForWindow(hwnd), GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(hwnd)));
+            log::info!(
+                "resident_taskbar_embedded hwnd={hwnd:?} parent={parent:?} shell={shell:?} dpi={} awareness={}",
+                GetDpiForWindow(hwnd),
+                GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(hwnd))
+            );
             drop(dpi_context);
             data.get_mut().releasing = pending_release.take();
             service.window.store(hwnd as usize, Ordering::Relaxed);

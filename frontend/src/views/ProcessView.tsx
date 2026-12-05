@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, XCircle } from "lucide-react";
 import { Button } from "@/components/Button";
 import { AIAnalysisCard } from "@/components/AIAnalysisCard";
@@ -88,6 +89,11 @@ export function ProcessView() {
         if (res.outcome === "ok") {
           showToast(tt("已结束 {name}（PID {pid}）", { name: p.name, pid: p.pid }), "success");
           void load(); // 清单即时失效
+          // 常驻监控的进程快照是独立缓存，通知它重新采样，避免弹窗仍显示已结束进程。
+          // 进程退出可能晚于 kill 返回，延迟再刷新一次以拿到退出后的清单。
+          const refreshResident = () => void invoke("monitoring_refresh").catch(() => undefined);
+          refreshResident();
+          window.setTimeout(refreshResident, 800);
         } else {
           showToast(res.message, "error");
         }

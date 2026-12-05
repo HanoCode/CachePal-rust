@@ -1,7 +1,9 @@
 //! Fixed Intel DTS and AMD Zen temperature reads; register identifiers never cross IPC.
 use super::{deployment, pci_bus::PciBus, security};
 use crate::cpu_temperature::{amd_zen_celsius, CpuTemperatureSensor};
-use cachepal_legacy_privileged_protocol::{intel_package_celsius, CapabilityStatus, TemperatureReading};
+use cachepal_legacy_privileged_protocol::{
+    intel_package_celsius, CapabilityStatus, TemperatureReading,
+};
 use std::{
     ffi::c_void,
     io, ptr,

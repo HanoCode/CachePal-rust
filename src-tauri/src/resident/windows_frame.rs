@@ -1,7 +1,7 @@
 //! Recalculate the hidden caption before sizing shadowed borderless windows.
 pub(super) fn refresh(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
     };
 
     // Before its first show, a shadowed borderless window can still report the

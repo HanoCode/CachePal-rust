@@ -5,6 +5,7 @@ pub mod autostart;
 pub mod background;
 pub mod notify;
 pub mod prefs;
+#[cfg(not(target_os = "macos"))]
 pub mod tray;
 pub mod updater;
 pub mod window;
@@ -26,8 +27,14 @@ pub fn is_exiting() -> bool {
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    tray::install(app)?;
-    log::info!("tray_installed id=cachepal frames=8");
+    // macOS 菜单栏由 resident 仪表盘负责；不再叠加旧版橙色品牌图标。
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray::install(app)?;
+        log::info!("tray_installed id=cachepal frames=8");
+    }
+    #[cfg(target_os = "macos")]
+    log::info!("legacy_tray_skipped reason=menu_bar_dashboard_owns_status_item");
     autostart::sync(app);
     log::info!("system_installed close_action={}", prefs::close_action(app));
     Ok(())

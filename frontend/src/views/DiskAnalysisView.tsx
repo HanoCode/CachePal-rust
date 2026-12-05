@@ -15,12 +15,14 @@ import {
   PieChart,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   Undo2,
 } from "lucide-react";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
 import { AIAnalysisCard } from "@/components/AIAnalysisCard";
+import { AIExplainPanel, type ExplainSubject } from "@/components/AIExplainPanel";
 import { AnalysisIntro, ScanModeButton, type FileScanMode } from "@/components/FileScanIntro";
 import { CustomScanDialog } from "@/components/CustomScanDialog";
 import { Modal } from "@/components/Modal";
@@ -102,6 +104,7 @@ export function DiskAnalysisView() {
   const [confirmTrash, setConfirmTrash] = useState<DiskEntry | null>(null);
   const [trashBusy, setTrashBusy] = useState(false);
   const [remainder, setRemainder] = useState<(RemainderSelection & { page: DiskEntry[]; total: number; offset: number }) | null>(null);
+  const [explain, setExplain] = useState<ExplainSubject | null>(null);
 
   const treemapRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -525,6 +528,10 @@ export function DiskAnalysisView() {
                     total={result.totalBytes}
                     onOpen={() => (e.isDir ? void drill(e.path) : void reveal(e.path))}
                     onReveal={() => void reveal(e.path)}
+                    onExplain={() => setExplain({
+                      title: e.name,
+                      facts: { name: e.name, sizeBytes: e.bytes, itemCount: e.fileCount, isDir: e.isDir, modifiedAt: e.modifiedAt },
+                    })}
                     onTrash={() => setConfirmTrash(e)}
                   />
                 ))}
@@ -641,6 +648,10 @@ export function DiskAnalysisView() {
                   else void reveal(e.path);
                 }}
                 onReveal={() => void reveal(e.path)}
+                onExplain={() => setExplain({
+                  title: e.name,
+                  facts: { name: e.name, sizeBytes: e.bytes, itemCount: e.fileCount, isDir: e.isDir, modifiedAt: e.modifiedAt },
+                })}
                 onTrash={() => {
                   setRemainder(null);
                   setConfirmTrash(e);
@@ -680,6 +691,7 @@ export function DiskAnalysisView() {
         }}
         t={t}
       />
+      {explain && <AIExplainPanel subject={explain} onClose={() => setExplain(null)} />}
     </PageShell>
   );
 }
@@ -927,12 +939,14 @@ function EntryRow({
   total,
   onOpen,
   onReveal,
+  onExplain,
   onTrash,
 }: {
   entry: DiskEntry;
   total: number;
   onOpen: () => void;
   onReveal: () => void;
+  onExplain: () => void;
   onTrash: () => void;
 }) {
   const t = useT();
@@ -953,7 +967,10 @@ function EntryRow({
       <Hint content={`${share.toFixed(2)}% ${t("占当前目录")}`}><span className="w-14 shrink-0 text-right text-xs tabular text-text-muted">
         {share >= 0.1 ? `${share.toFixed(1)}%` : "<0.1%"}
       </span></Hint>
-      <span className="flex w-14 shrink-0 items-center justify-end gap-0.5 opacity-0 transition group-hover:opacity-100">
+      <span className="flex w-20 shrink-0 items-center justify-end gap-0.5 opacity-0 transition group-hover:opacity-100">
+        <Hint content={t("AI 解读")}><button type="button" className="focus-ring interactive rounded p-1 text-text-secondary hover:text-accent" onClick={onExplain}>
+          <Sparkles size={14} />
+        </button></Hint>
         <Hint content={t("在访达中显示")}><button type="button" className="focus-ring interactive rounded p-1 text-text-secondary hover:bg-surface-2 hover:text-text" onClick={onReveal}>
           <FolderOpen size={14} />
         </button></Hint>

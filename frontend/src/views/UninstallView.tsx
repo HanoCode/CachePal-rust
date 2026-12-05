@@ -170,7 +170,10 @@ export function UninstallView({ updates, onRescanUpdates }: { updates: AppUpdate
       const raw = event?.data ?? event;
       return Array.isArray(raw) ? raw[0] : raw;
     };
-    const onStart = Events.On("sysmaint:uninstall:start", (event: any) => {
+    // 注意：下面三个必须是普通函数，不能写成 `Events.On(...)`。
+    // 真正的订阅在末尾统一做（offStart/offItem/offSize），否则每个事件会
+    // 注册两个 listener，且只有后一组会被清理——卸载后前一组泄漏。
+    const onStart = (event: any) => {
       const p = unwrap(event);
       if (!p?.taskId) return;
       scanTask.current = p.taskId;
@@ -178,14 +181,14 @@ export function UninstallView({ updates, onRescanUpdates }: { updates: AppUpdate
       setLoading(true);
       setScanProgress({ taskId: p.taskId, done: p.done ?? 0, total: p.total ?? 0, current: p.current ?? "" });
       setApps((previous) => previous);
-    });
-    const onSize = Events.On("sysmaint:uninstall:size", (event: any) => {
+    };
+    const onSize = (event: any) => {
       const p = unwrap(event);
       if (!p?.taskId || p.taskId !== sizeTask.current || !p.path || typeof p.bytes !== "number") return;
       sizeRequested.current.add(p.path);
       setSizes((prev) => (prev[p.path] === undefined ? { ...prev, [p.path]: p.bytes } : prev));
-    });
-    const onItem = Events.On("sysmaint:uninstall:item", (event: any) => {
+    };
+    const onItem = (event: any) => {
       const payload = unwrap(event);
       const p = payload?.progress;
       if (!p || p.taskId !== scanTask.current || !payload.app) return;
@@ -195,7 +198,7 @@ export function UninstallView({ updates, onRescanUpdates }: { updates: AppUpdate
         return next.sort((a, b) => a.name.localeCompare(b.name));
       });
       setScanProgress({ taskId: p.taskId, done: p.done ?? 0, total: p.total ?? 0, current: p.current ?? "" });
-    });
+    };
     const finish = (event: any) => {
       const payload = unwrap(event);
       const p = payload?.progress ?? payload;

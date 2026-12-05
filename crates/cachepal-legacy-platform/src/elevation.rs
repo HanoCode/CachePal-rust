@@ -616,7 +616,10 @@ mod tests {
     fn bootstrap_rejects_old_versions_extra_arguments_and_missing_process_identity() {
         assert_eq!(run_elevation_helper_mode(["CachePal".into()]), None);
         for arguments in [
-            vec!["CachePal".into(), "--cachepal-legacy-elevation-helper-v0".into()],
+            vec![
+                "CachePal".into(),
+                "--cachepal-legacy-elevation-helper-v0".into(),
+            ],
             vec![
                 "CachePal".into(),
                 FLAG.into(),

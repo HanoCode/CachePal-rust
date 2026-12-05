@@ -51,7 +51,9 @@ fn catalog_exposes_the_same_redacted_reference_and_typed_reason_as_inventory() {
     assert!(json.get("lastUsedAtMs").is_none());
     assert_eq!(
         json["applicationId"],
-        cachepal_legacy_platform::application_uninstall_diagnostic_id(&application.catalog_identifier)
+        cachepal_legacy_platform::application_uninstall_diagnostic_id(
+            &application.catalog_identifier
+        )
     );
     assert!(!item
         .application_id

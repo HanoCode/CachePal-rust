@@ -1215,13 +1215,13 @@ export function SettingsView({ initialSection = "general" }: { initialSection?: 
                           />
                         </Row>
 
-                        <Row title="超时时间" description="毫秒为单位，默认 8000">
+                        <Row title="超时时间" description="毫秒为单位，默认 600000（10 分钟）；最小生效 10 分钟">
                           <NumberField
                             label="超时时间"
                             value={settings.aiTimeoutMs}
                             onChange={setAI("aiTimeoutMs")}
-                            min={1000}
-                            max={60000}
+                            min={600000}
+                            max={1800000}
                             unit="ms"
                           />
                         </Row>

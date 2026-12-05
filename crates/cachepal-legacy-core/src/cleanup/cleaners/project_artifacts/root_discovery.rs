@@ -11,11 +11,11 @@ use crate::{
     cleanup::{codex_worktrees, exclusions::CleanupExclusions},
     filesystem::metadata::{diagnostic_path, is_link_like, modified_ms},
 };
-#[cfg(not(test))]
-use indexed::{deep_project_root_candidates, standard_project_root_candidates};
 use cachepal_legacy_platform::{current_platform, Platform};
 #[cfg(not(test))]
 use cachepal_legacy_platform::{ScanDeviceClass, UserDirectories};
+#[cfg(not(test))]
+use indexed::{deep_project_root_candidates, standard_project_root_candidates};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},

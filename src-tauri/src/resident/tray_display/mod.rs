@@ -20,15 +20,15 @@ pub mod usage_color;
 #[cfg(windows)]
 pub mod windows_bitmap;
 
-use crate::resident::{
-    main_window, panel, preferences::ResidentPreferences, runtime::ResidentReading,
-};
+#[cfg(target_os = "linux")]
+use crate::resident::panel;
+use crate::resident::{main_window, preferences::ResidentPreferences, runtime::ResidentReading};
 use display_entry::{DisplayEntry, DisplayId};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{
+    Manager,
     menu::{Menu, MenuItem},
     tray::{TrayIconBuilder, TrayIconEvent},
-    Manager,
 };
 
 #[derive(Default)]
@@ -117,7 +117,9 @@ fn summary(app: &tauri::AppHandle, loop_max_ms: u128) {
         .iter()
         .filter(|id| app.tray_by_id(id.tray_id()).is_some())
         .count();
-    log::info!("resident_runtime_summary tray_renders={renders:?} tray_handles={handles} loop_max_ms={loop_max_ms}");
+    log::info!(
+        "resident_runtime_summary tray_renders={renders:?} tray_handles={handles} loop_max_ms={loop_max_ms}"
+    );
 }
 
 fn menu(
@@ -167,14 +169,7 @@ fn menu(
 }
 
 pub fn brand_icon() -> tauri::image::Image<'static> {
-    #[cfg(target_os = "macos")]
-    {
-        tauri::include_image!("icons/tray-template.png")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        tauri::include_image!("icons/tray-color.png")
-    }
+    tauri::include_image!("icons/icon.png")
 }
 
 fn ensure(app: &tauri::AppHandle, id: DisplayId, labels: &labels::Labels) -> tauri::Result<()> {
@@ -209,7 +204,7 @@ fn ensure(app: &tauri::AppHandle, id: DisplayId, labels: &labels::Labels) -> tau
     let icon = brand_icon();
     let builder = TrayIconBuilder::with_id(id.tray_id())
         .icon(icon)
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_as_template(false)
         .tooltip("CachePal")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -233,9 +228,38 @@ fn ensure(app: &tauri::AppHandle, id: DisplayId, labels: &labels::Labels) -> tau
                 macos_interaction::click(tray, button, button_state);
                 return;
             }
+            #[cfg(target_os = "linux")]
+            if let TrayIconEvent::Click {
+                button,
+                button_state,
+                ..
+            } = event
+                && button == tauri::tray::MouseButton::Left
+                && button_state == tauri::tray::MouseButtonState::Up
+                && tray.id() == "resident"
+            {
+                if let Err(error) = panel::toggle_from(tray.app_handle(), "resident", None) {
+                    log::warn!("resident_panel_toggle_failed error={error}");
+                }
+            }
             #[cfg(windows)]
-            if matches!(event, TrayIconEvent::Leave { .. }) {
-                panel::tray_pointer_left(tray.app_handle());
+            {
+                if let TrayIconEvent::Click {
+                    button,
+                    button_state,
+                    ..
+                } = event
+                    && button == tauri::tray::MouseButton::Left
+                    && button_state == tauri::tray::MouseButtonState::Up
+                    && tray.id() == "resident"
+                {
+                    if let Err(error) = panel::toggle_from(tray.app_handle(), "resident", None) {
+                        log::warn!("resident_panel_toggle_failed error={error}");
+                    }
+                }
+                if matches!(event, TrayIconEvent::Leave { .. }) {
+                    panel::tray_pointer_left(tray.app_handle());
+                }
             }
         });
     // tray-icon 0.25 retains the menu and attaches it only during native
@@ -419,14 +443,15 @@ fn render(
         if let Some(tray) = app.tray_by_id(id.tray_id()) {
             // Handles are retained and reused, with at most six for the process.
             // Hiding removes the entry from the system notification area.
-            if state.visible.contains(&id) != desired.contains(&id) {
-                tray.set_visible(desired.contains(&id))?;
+            let should_show = desired.contains(&id);
+            if state.visible.contains(&id) != should_show {
+                tray.set_visible(should_show)?;
                 #[cfg(target_os = "macos")]
                 {
                     state.macos = macos::Cache::default();
                 }
                 state.visible.retain(|visible| *visible != id);
-                if desired.contains(&id) {
+                if should_show {
                     state.visible.push(id);
                     state.entries.remove(&id);
                 }
@@ -436,7 +461,10 @@ fn render(
             }
         }
     }
-    state.visible = desired;
+    state.visible = DisplayId::ALL
+        .into_iter()
+        .filter(|id| desired.contains(id))
+        .collect();
     let mut floating_entries = power::floating_entries(&entries, &floating_power_digits);
     state.floating_colors.apply(
         &mut floating_entries,
@@ -492,14 +520,10 @@ fn render(
     if let Some(tray) = app.tray_by_id(DisplayId::App.tray_id()) {
         if macos::apply(
             &tray,
-            if preferences.macos_display_mode
-                == crate::resident::preference_schema::MacOsDisplayMode::Floating
-            {
-                &[]
-            } else {
-                &entries
-            },
-            preferences.effective_icon() || entries.is_empty(),
+            // Keep the macOS status item as a quiet logo launcher. Metrics
+            // belong to the custom resident panel, never beside the logo.
+            &[],
+            true,
             preferences.menu_bar_compact,
             &summary,
             &mut state.macos,

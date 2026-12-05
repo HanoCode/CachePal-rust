@@ -2,13 +2,13 @@
 //! the separate companion lease, not by these window-parenting primitives.
 use std::ptr;
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         System::Threading::*,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
+    core::w,
 };
 
 /// Child HWND hosting works across architectures, but an in-process XAML DLL
@@ -28,11 +28,15 @@ pub unsafe fn xaml_architecture_matches(shell: HWND) -> bool {
     match result {
         Ok((app, shell)) => {
             let mode = if app == shell { "reserved" } else { "free_gap" };
-            log::info!("resident_taskbar_architecture app_machine={app:#06x} shell_machine={shell:#06x} shell_pid={shell_pid} placement={mode}");
+            log::info!(
+                "resident_taskbar_architecture app_machine={app:#06x} shell_machine={shell:#06x} shell_pid={shell_pid} placement={mode}"
+            );
             app == shell
         }
         Err(code) => {
-            log::warn!("resident_taskbar_architecture_unavailable shell_pid={shell_pid} code={code} fallback=free_gap");
+            log::warn!(
+                "resident_taskbar_architecture_unavailable shell_pid={shell_pid} code={code} fallback=free_gap"
+            );
             false
         }
     }

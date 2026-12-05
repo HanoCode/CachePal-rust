@@ -1,5 +1,5 @@
 //! Native painting and visibility retain their failure recovery on the native window thread.
-use super::super::{transparent, visibility::Visibility, DisplayStatus};
+use super::super::{DisplayStatus, transparent, visibility::Visibility};
 use super::Window;
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
@@ -58,7 +58,10 @@ impl Window {
                 self.foreground.diagnostic(),
                 GetWindowLongPtrW(foreground, GWL_STYLE),
                 IsZoomed(foreground) != 0,
-                frame.left, frame.top, frame.right, frame.bottom,
+                frame.left,
+                frame.top,
+                frame.right,
+                frame.bottom,
                 self.bounds
             );
             self.visibility = Some(state);

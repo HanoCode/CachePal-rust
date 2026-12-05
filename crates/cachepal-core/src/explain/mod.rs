@@ -9,13 +9,15 @@ mod client;
 mod startup;
 mod system_analysis;
 
-pub use analysis::{
-    Action, Advice, AdviceRisk, AnalysisResult, AnalysisSnapshot, AnalysisStatus, Domain,
-    Feedback, Fact, Usage, analyze, cap_facts, deterministic_advice, deterministic_rescan,
-    parse_advice, target_allowed,
-};
 pub use analysis::{ANALYSIS_SCHEMA_VERSION, KNOWN_PAGE_TARGETS};
-pub use client::{AiClient, Delta, StreamUsage, ask_text, summary_text, validate_endpoint};
+pub use analysis::{
+    Action, Advice, AdviceRisk, AnalysisResult, AnalysisSnapshot, AnalysisStatus, Domain, Fact,
+    Feedback, Usage, analyze, cap_facts, deterministic_advice, deterministic_rescan, parse_advice,
+    target_allowed,
+};
+pub use client::{
+    AiClient, Delta, StreamUsage, ask_text, probe_connection, summary_text, validate_endpoint,
+};
 pub use startup::{
     StartupExplanation, StartupItemMeta, StartupOverviewContext, rule_startup_explanation,
     startup_item, startup_overview, validate_startup_explanation, validate_startup_overview,

@@ -5,14 +5,13 @@ use super::{
 };
 use block2::RcBlock;
 use objc2::{
+    AnyThread, MainThreadMarker,
     rc::Retained,
     runtime::{AnyObject, Bool},
-    AnyThread, MainThreadMarker,
 };
 use objc2_app_kit::{
-    NSAccessibility, NSAppearanceCustomization, NSCellImagePosition, NSColor,
-    NSCompositingOperation, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSImage,
-    NSRectFillUsingOperation, NSStringDrawing,
+    NSAccessibility, NSAppearanceCustomization, NSCellImagePosition, NSColor, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSStringDrawing,
 };
 use objc2_foundation::{NSData, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
@@ -69,7 +68,7 @@ fn image(columns: Vec<Column>, icon: bool, dark: bool, compact: bool) -> Retaine
         .then(|| {
             NSImage::initWithData(
                 NSImage::alloc(),
-                &NSData::with_bytes(include_bytes!("../../../icons/tray-template.png")),
+                &NSData::with_bytes(include_bytes!("../../../icons/128x128.png")),
             )
         })
         .flatten();
@@ -84,9 +83,9 @@ fn image(columns: Vec<Column>, icon: bool, dark: bool, compact: bool) -> Retaine
         let mut x = 0.0;
         if let Some(logo) = &logo {
             let area = rect(0.0, 2.0, 18.0, 18.0);
+            // Draw the branded PNG as-is. Tinting it with the status-item
+            // foreground turns the orange mark into a solid white/black block.
             logo.drawInRect(area);
-            foreground.set();
-            NSRectFillUsingOperation(area, NSCompositingOperation::SourceAtop);
             x = 18.0 + macos_presentation::gap(compact) as f64;
         }
         for column in &columns {
@@ -207,6 +206,8 @@ fn image(columns: Vec<Column>, icon: bool, dark: bool, compact: bool) -> Retaine
         Bool::YES
     });
     let image = NSImage::imageWithSize_flipped_drawingHandler(size, true, &draw);
+    // This is the application's branded icon, not a monochrome status-item
+    // template. Preserve the orange background and white CachePal mark.
     image.setTemplate(false);
     image
 }

@@ -1,7 +1,7 @@
 //! Direct upgrades from shipped preference structures; development schemas are not contracts.
 use super::{
-    DisplayMetric, DisplayMetricId, GpuDisplaySelection, ResidentPreferences, DISPLAY_ORDER,
-    PREFERENCE_SCHEMA_VERSION,
+    DISPLAY_ORDER, DisplayMetric, DisplayMetricId, GpuDisplaySelection, PREFERENCE_SCHEMA_VERSION,
+    ResidentPreferences,
 };
 use crate::resident::color_rules::{self, ColorRule, DisplayColor, MetricColorRule};
 use serde_json::{Map, Value};

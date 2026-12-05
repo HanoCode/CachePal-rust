@@ -662,15 +662,27 @@ pub(super) mod tests {
     fn actual_application_copies_parse_and_clear_without_mutating_sources() {
         let sources = [
             ("com.apple.iwork.pages", "CACHEPAL_LEGACY_TEST_PAGES_SFL"),
-            ("com.apple.iwork.numbers", "CACHEPAL_LEGACY_TEST_NUMBERS_SFL"),
-            ("com.apple.iwork.keynote", "CACHEPAL_LEGACY_TEST_KEYNOTE_SFL"),
+            (
+                "com.apple.iwork.numbers",
+                "CACHEPAL_LEGACY_TEST_NUMBERS_SFL",
+            ),
+            (
+                "com.apple.iwork.keynote",
+                "CACHEPAL_LEGACY_TEST_KEYNOTE_SFL",
+            ),
             ("com.microsoft.vscode", "CACHEPAL_LEGACY_TEST_VSCODE_SFL"),
             ("com.apple.dt.xcode", "CACHEPAL_LEGACY_TEST_XCODE_SFL"),
             ("org.videolan.vlc", "CACHEPAL_LEGACY_TEST_VLC_SFL"),
             ("com.apple.preview", "CACHEPAL_LEGACY_TEST_PREVIEW_SFL"),
-            ("com.readdle.pdfexpert-mac", "CACHEPAL_LEGACY_TEST_PDF_EXPERT_SFL"),
+            (
+                "com.readdle.pdfexpert-mac",
+                "CACHEPAL_LEGACY_TEST_PDF_EXPERT_SFL",
+            ),
             ("com.apple.textedit", "CACHEPAL_LEGACY_TEST_TEXTEDIT_SFL"),
-            ("net.sourceforge.skim-app.skim", "CACHEPAL_LEGACY_TEST_SKIM_SFL"),
+            (
+                "net.sourceforge.skim-app.skim",
+                "CACHEPAL_LEGACY_TEST_SKIM_SFL",
+            ),
         ]
         .into_iter()
         .filter_map(|(bundle_identifier, variable)| {

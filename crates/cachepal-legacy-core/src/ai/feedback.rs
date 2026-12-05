@@ -28,7 +28,12 @@ pub struct AiFeedback {
 }
 
 pub(super) fn target(headers: &HeaderMap) -> Option<AiFeedbackTarget> {
-    if headers.get("x-cachepal-legacy-ai-feedback")?.to_str().ok()? != "v1" {
+    if headers
+        .get("x-cachepal-legacy-ai-feedback")?
+        .to_str()
+        .ok()?
+        != "v1"
+    {
         return None;
     }
     let id = headers.get("x-request-id")?.to_str().ok()?;

@@ -60,7 +60,8 @@ pub struct ResourceReadings {
     pub fan_speed: MetricReading<cachepal_legacy_platform::system_resources::fans::FanSample>,
     pub cpu_power:
         MetricReading<cachepal_legacy_platform::system_resources::component_power::ComponentPower>,
-    pub gpu_power: MetricReading<cachepal_legacy_platform::system_resources::component_power::GpuPower>,
+    pub gpu_power:
+        MetricReading<cachepal_legacy_platform::system_resources::component_power::GpuPower>,
     pub system_power: MetricReading<cachepal_legacy_platform::system_resources::power::SystemPower>,
     pub gpu: MetricReading<GpuUsage>,
     pub gpu_details: MetricReading<GpuUsage>,
@@ -73,12 +74,15 @@ pub struct ResourceReadings {
     pub memory: MetricReading<SystemResourceSnapshot>,
     pub network: MetricReading<NetworkRate>,
     pub disk: MetricReading<DiskUsage>,
-    pub disk_temperature:
-        MetricReading<cachepal_legacy_platform::system_resources::disk_temperature::DiskTemperature>,
-    pub disk_detail_temperature:
-        MetricReading<cachepal_legacy_platform::system_resources::disk_temperature::DiskTemperature>,
+    pub disk_temperature: MetricReading<
+        cachepal_legacy_platform::system_resources::disk_temperature::DiskTemperature,
+    >,
+    pub disk_detail_temperature: MetricReading<
+        cachepal_legacy_platform::system_resources::disk_temperature::DiskTemperature,
+    >,
     pub disk_io: MetricReading<DiskIoRate>,
-    pub disk_health: MetricReading<cachepal_legacy_platform::system_resources::disk_health::DiskHealth>,
+    pub disk_health:
+        MetricReading<cachepal_legacy_platform::system_resources::disk_health::DiskHealth>,
     pub interfaces: Vec<NetworkInterface>,
     pub volumes: Arc<[ResourceVolume]>,
     pub gpu_adapters: Vec<cachepal_legacy_platform::system_resources::gpu::GpuAdapter>,
@@ -183,7 +187,8 @@ impl ResourceCache {
             result => MetricReading {
                 status: match result {
                     Err(error)
-                        if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported =>
+                        if error.code()
+                            == cachepal_legacy_platform::PlatformErrorCode::Unsupported =>
                     {
                         MetricStatus::Unsupported
                     }

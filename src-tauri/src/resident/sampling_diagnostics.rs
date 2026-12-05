@@ -66,7 +66,14 @@ impl SamplingDiagnostics {
             };
             let queue_p95_ms = percentile_of(&timings.queue_ms);
             let delivery_p95_ms = percentile_of(&timings.delivery_ms);
-            log::info!("resident_query_summary query={query:?} window_ms={window_ms} samples={} p50_ms={} p95_ms={} max_ms={} queue_p95_ms={queue_p95_ms} delivery_p95_ms={delivery_p95_ms} discarded={}", durations.len(), percentile(50), percentile(95), durations.last().copied().unwrap_or(0), timings.discarded);
+            log::info!(
+                "resident_query_summary query={query:?} window_ms={window_ms} samples={} p50_ms={} p95_ms={} max_ms={} queue_p95_ms={queue_p95_ms} delivery_p95_ms={delivery_p95_ms} discarded={}",
+                durations.len(),
+                percentile(50),
+                percentile(95),
+                durations.last().copied().unwrap_or(0),
+                timings.discarded
+            );
         }
         self.reset();
     }
@@ -92,9 +99,11 @@ mod tests {
             1
         );
         diagnostics.reset();
-        assert!(diagnostics
-            .queries
-            .iter()
-            .all(|timings| timings.durations.is_empty() && timings.discarded == 0));
+        assert!(
+            diagnostics
+                .queries
+                .iter()
+                .all(|timings| timings.durations.is_empty() && timings.discarded == 0)
+        );
     }
 }

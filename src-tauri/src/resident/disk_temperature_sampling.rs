@@ -1,9 +1,9 @@
 //! Preserve each active temperature source's cadence without retaining native handles.
 use cachepal_legacy_platform::{
+    PlatformResult,
     system_resources::{
         disk::ResourceVolume, disk_health::DiskHealth, disk_temperature::DiskTemperature,
     },
-    PlatformResult,
 };
 
 type Reading = (u64, PlatformResult<DiskTemperature>);

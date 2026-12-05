@@ -1,16 +1,19 @@
 use super::*;
 use crate::resident::sampling_schedule::Demand;
 use cachepal_legacy_core::{
-    system_resources::models::{MemoryOverview, SystemResourceSnapshot},
     CoreError,
+    system_resources::models::{MemoryOverview, SystemResourceSnapshot},
 };
 use cachepal_legacy_platform::system_resources::{
-    cpu::{details::CpuDetails, CpuSample},
+    cpu::{CpuSample, details::CpuDetails},
     gpu::GpuSample,
     memory::{MemoryPressure, ProcessMemoryKind},
 };
 
-fn completion(metric: MetricId, result: cachepal_legacy_core::CoreResult<Observation>) -> Completion {
+fn completion(
+    metric: MetricId,
+    result: cachepal_legacy_core::CoreResult<Observation>,
+) -> Completion {
     Completion {
         task: metric.into(),
         generation: 0,
@@ -269,8 +272,8 @@ fn auxiliary_failures_preserve_fresh_utilization_and_history() {
 #[test]
 fn sensor_discovery_failure_never_overwrites_confirmed_capacity() {
     use cachepal_legacy_platform::{
-        system_resources::disk::{ResourceVolume, VolumeCapacity},
         PlatformError, PlatformErrorCode,
+        system_resources::disk::{ResourceVolume, VolumeCapacity},
     };
     let mut state = ObservationState::new(false);
     let mut cache = ResourceCache::default();

@@ -286,7 +286,10 @@ fn privileged_staging_root(target: &Path) -> PlatformResult<PathBuf> {
         PlatformError::invalid_path("privileged removal application parent is unavailable")
     })?;
     let id = NEXT_PRIVILEGED_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-    Ok(parent.join(format!(".cachepal-legacy-delete-{}-{id}", std::process::id())))
+    Ok(parent.join(format!(
+        ".cachepal-legacy-delete-{}-{id}",
+        std::process::id()
+    )))
 }
 
 #[cfg(test)]

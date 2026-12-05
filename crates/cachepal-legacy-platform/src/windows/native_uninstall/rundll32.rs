@@ -362,8 +362,10 @@ mod tests {
 
     #[test]
     fn rundll32_evidence_requires_a_real_dll_and_tracks_package_arguments() {
-        let root =
-            std::env::temp_dir().join(format!("cachepal-legacy-dll-evidence-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "cachepal-legacy-dll-evidence-{}",
+            std::process::id()
+        ));
         fs::create_dir_all(&root).unwrap();
         let library = root.join("fixture.dll");
         fs::write(&library, b"read-only parser fixture, never executed").unwrap();

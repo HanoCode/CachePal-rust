@@ -70,41 +70,13 @@ pub fn desired(preferences: &ResidentPreferences) -> Vec<DisplayId> {
     if !preferences.enabled {
         return Vec::new();
     }
-    DisplayId::ALL
-        .into_iter()
-        .filter(|id| match id {
-            DisplayId::CpuFrequency => preferences.shows_display(DisplayMetricId::CpuFrequency),
-            DisplayId::CpuEfficiencyFrequency => {
-                preferences.shows_display(DisplayMetricId::CpuEfficiencyFrequency)
-            }
-            DisplayId::CpuPerformanceFrequency => {
-                preferences.shows_display(DisplayMetricId::CpuPerformanceFrequency)
-            }
-            DisplayId::CpuSuperFrequency => {
-                preferences.shows_display(DisplayMetricId::CpuSuperFrequency)
-            }
-            DisplayId::CpuTemperature => preferences.shows_cpu_temperature(),
-            DisplayId::GpuTemperature => preferences.shows_gpu_temperature(),
-            DisplayId::DiskTemperature => preferences.shows_disk_temperature(),
-            DisplayId::BatteryTemperature => {
-                preferences.shows_battery_item(DisplayMetricId::BatteryTemperature)
-            }
-            DisplayId::CpuPower => preferences.shows_display(DisplayMetricId::CpuPower),
-            DisplayId::GpuPower => preferences.shows_display(DisplayMetricId::GpuPower),
-            DisplayId::SystemPower => preferences.shows_system_power(),
-            DisplayId::FanSpeed => preferences.shows_fan_speed(),
-            DisplayId::ChargingPower => {
-                preferences.shows_battery_item(DisplayMetricId::ChargingPower)
-            }
-            DisplayId::BatteryPower => {
-                preferences.shows_battery_item(DisplayMetricId::BatteryPower)
-            }
-            id => match id.metric() {
-                Some(metric) => preferences.shows(metric),
-                None => preferences.effective_icon(),
-            },
-        })
-        .collect()
+    // The native menu-bar/tray entry is intentionally logo-only. Metrics are
+    // presented in the resident panel, keeping the system chrome quiet.
+    if preferences.effective_icon() {
+        vec![DisplayId::App]
+    } else {
+        Vec::new()
+    }
 }
 
 #[cfg(any(windows, test))]

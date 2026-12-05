@@ -14,6 +14,7 @@ export interface ScanProgressData {
   foundBytes?: number;
   hashedFiles?: number;
   elapsedMs?: number;
+  taskId?: string;
 }
 
 export type ScanKind = "disk" | "duplicate" | "largefile" | "project";
@@ -74,15 +75,26 @@ export function UnifiedScanProgress({
 
   // 本地计时兜底：进度事件可能稀疏，没有 elapsedMs 时也要让秒数走动。
   // useEffect 依赖只跟「是否扫描」有关，避免每次 progress 更新都重建 timer。
+  //
+  // 间隔取 1000ms 而非 500ms：elapsedSec 经 Math.round 后精度就是秒，
+  // 500ms tick 等于每秒渲染两次去刷新一个每秒才变一次的值。
   useEffect(() => {
     if (!progress) return;
     if (localStart.current == null) localStart.current = performance.now();
-    const timer = setInterval(() => setTickValue((n) => n + 1), 500);
+    const timer = setInterval(() => setTickValue((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, [Boolean(progress)]);
 
+  // 新任务重置锚点；否则组件在多次扫描间复用时会计入上一次的耗时。
+  useEffect(() => {
+    elapsedAnchorMs.current = 0;
+    elapsedAnchorAt.current = 0;
+  }, [progress?.taskId]);
+
   useEffect(() => {
     const now = performance.now();
+    // 首次运行时锚点为 0，若直接 now - 0 会把「页面打开时长」误当成扫描耗时。
+    if (elapsedAnchorAt.current === 0) elapsedAnchorAt.current = now;
     const backendMs = progress?.elapsedMs ?? 0;
     const elapsed = backendMs > 0
       ? backendMs

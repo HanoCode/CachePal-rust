@@ -1,9 +1,9 @@
 //! Bounded native workers: a slow disk cannot delay CPU, network, or window callbacks.
 use cachepal_legacy_core::{
+    CoreResult,
     system_resources::{
         memory_sampling::MemorySamplingService, metrics::MetricId, models::SystemResourceSnapshot,
     },
-    CoreResult,
 };
 use cachepal_legacy_platform::system_resources::{
     cpu::{CpuReader, CpuSample},
@@ -214,7 +214,9 @@ enum Sensor {
     CpuFrequency(Box<cachepal_legacy_platform::system_resources::cpu::details::CpuDetailsReader>),
     Gpu(Box<GpuReader>),
     Memory(Box<MemorySamplingService>),
-    MemoryProcesses(Box<cachepal_legacy_core::system_resources::process_memory::ProcessMemoryService>),
+    MemoryProcesses(
+        Box<cachepal_legacy_core::system_resources::process_memory::ProcessMemoryService>,
+    ),
     Network(NetworkReader),
     DiskIo(Box<cachepal_legacy_platform::system_resources::disk_io::DiskIoReader>),
     Disk {

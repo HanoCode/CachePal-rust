@@ -46,8 +46,13 @@ impl<T> Observed<PlatformResult<T>> {
         if self.value.is_err() || self.fresh(now_ms, lifetime_ms) {
             self.value
         } else {
-            Err(PlatformError::new(PlatformErrorCode::OperationFailed,
-            format!("sampling stage=validate reason=expired sampled_at_ms={} observed_at_ms={now_ms} duration_ms={} freshness_ms={lifetime_ms}", self.sampled_at_ms, self.duration_ms)))
+            Err(PlatformError::new(
+                PlatformErrorCode::OperationFailed,
+                format!(
+                    "sampling stage=validate reason=expired sampled_at_ms={} observed_at_ms={now_ms} duration_ms={} freshness_ms={lifetime_ms}",
+                    self.sampled_at_ms, self.duration_ms
+                ),
+            ))
         }
     }
 }

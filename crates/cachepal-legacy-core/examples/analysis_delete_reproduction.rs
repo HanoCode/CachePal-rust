@@ -290,8 +290,8 @@ mod windows_probe {
         }
         let session_valid =
             AnalysisService::resolve_open_target(scan.scan_id, selected_path).is_ok();
-        let was_untouched =
-            first_error.mutation_state() == cachepal_legacy_platform::PlatformMutationState::NotAttempted;
+        let was_untouched = first_error.mutation_state()
+            == cachepal_legacy_platform::PlatformMutationState::NotAttempted;
         if session_valid != was_untouched {
             return Err("analysis authority must reflect whether deletion changed the tree".into());
         }

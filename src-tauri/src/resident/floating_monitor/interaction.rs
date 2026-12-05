@@ -2,8 +2,8 @@
 use super::LABEL;
 use crate::resident::{preferences, runtime::ResidentState};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 use tauri::Manager;
 

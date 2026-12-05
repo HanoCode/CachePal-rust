@@ -1,17 +1,17 @@
 //! Render native-size anti-aliased masks, then tint without leaking GDI handles.
 use std::ptr;
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::RECT,
         Graphics::Gdi::*,
-        System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             HiDpi::GetDpiForWindow,
-            WindowsAndMessaging::{FindWindowW, SystemParametersInfoW, SPI_GETHIGHCONTRAST},
+            WindowsAndMessaging::{FindWindowW, SPI_GETHIGHCONTRAST, SystemParametersInfoW},
         },
     },
+    core::w,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,16 +219,20 @@ mod tests {
                     )
                     .unwrap();
                     let split = (size * 5 / 16 * size * 4) as usize;
-                    assert!(pixels[..split]
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .any(|p| p[3] > 0 && p[..3] == foreground));
-                    assert!(pixels[split..]
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .any(|p| p[3] > 0 && p[..3] == tone.rgb(foreground)));
+                    assert!(
+                        pixels[..split]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|p| p[3] > 0 && p[..3] == foreground)
+                    );
+                    assert!(
+                        pixels[split..]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|p| p[3] > 0 && p[..3] == tone.rgb(foreground))
+                    );
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! Native placement and atomic position persistence for one floating window.
 use super::{
-    geometry::{self, Area, Bookmark},
     Snapshot,
+    geometry::{self, Area, Bookmark},
 };
 use std::{
     sync::Mutex,
@@ -174,7 +174,23 @@ pub(super) fn apply(
         } else {
             "geometry"
         };
-        log::info!("resident_floating_positioned x={} y={} width={} height={} scale={} reason={} snap_to_edges={} geometry_changed={} previous_x={} previous_y={} work_x={} work_y={} work_width={} work_height={} outcome=clamped", point.0, point.1, size.0, size.1, scale, reason, snapshot.preferences.snap_to_edges, changed, previous.0, previous.1, area.x, area.y, area.width, area.height);
+        log::info!(
+            "resident_floating_positioned x={} y={} width={} height={} scale={} reason={} snap_to_edges={} geometry_changed={} previous_x={} previous_y={} work_x={} work_y={} work_width={} work_height={} outcome=clamped",
+            point.0,
+            point.1,
+            size.0,
+            size.1,
+            scale,
+            reason,
+            snapshot.preferences.snap_to_edges,
+            changed,
+            previous.0,
+            previous.1,
+            area.x,
+            area.y,
+            area.width,
+            area.height
+        );
     }
     placement.lock().unwrap_or_else(|e| e.into_inner()).columns = Some(layout.columns.clone());
     Ok(Some(layout.columns))
@@ -192,7 +208,9 @@ fn load_position(app: &tauri::AppHandle) -> Bookmark {
         Ok(Some(bookmark)) if bookmark.valid() => bookmark,
         Ok(None) => Bookmark::default(),
         Ok(Some(_)) => {
-            log::warn!("resident_floating_position_load_failed reason=invalid_bookmark outcome=default_position");
+            log::warn!(
+                "resident_floating_position_load_failed reason=invalid_bookmark outcome=default_position"
+            );
             Bookmark::default()
         }
         Err(error) => {
@@ -211,7 +229,9 @@ fn save_position(app: &tauri::AppHandle, bookmark: &Bookmark) {
         Ok(crate::resident::preference_file::write(&path, &bytes)?)
     })();
     if let Err(error) = result {
-        log::warn!("resident_floating_position_save_failed error={error} outcome=runtime_position_retained");
+        log::warn!(
+            "resident_floating_position_save_failed error={error} outcome=runtime_position_retained"
+        );
     }
 }
 

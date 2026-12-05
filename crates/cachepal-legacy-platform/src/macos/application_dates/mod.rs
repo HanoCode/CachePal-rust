@@ -129,7 +129,8 @@ mod tests {
             .into_iter()
             .filter_map(|app| {
                 let path = app.bundle_path?;
-                if path.starts_with("/System") || app.primary_identifier == "app.cachepal-legacy.desktop"
+                if path.starts_with("/System")
+                    || app.primary_identifier == "app.cachepal-legacy.desktop"
                 {
                     return None;
                 }

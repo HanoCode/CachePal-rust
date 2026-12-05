@@ -3,7 +3,7 @@ use super::memory_preferences::MemoryReleaseState;
 use cachepal_legacy_core::system_resources::release_policy::ReleaseSchedule;
 use cachepal_legacy_platform::system_resources::memory::{MemorySampler, MemorySource};
 use std::{
-    sync::{atomic::Ordering, Arc},
+    sync::{Arc, atomic::Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -26,7 +26,11 @@ pub fn start(app: tauri::AppHandle, state: Arc<MemoryReleaseState>) {
                     Ok(sample) if sample.total_bytes > 0 => {
                         let percent = sample.used_bytes as f64 * 100.0 / sample.total_bytes as f64;
                         if percent < f64::from(preferences.threshold_percent) {
-                            log::info!("memory_release_automatic_skipped reason=below_threshold used_percent={percent:.1} threshold={} revision={}", preferences.threshold_percent, preferences.revision);
+                            log::info!(
+                                "memory_release_automatic_skipped reason=below_threshold used_percent={percent:.1} threshold={} revision={}",
+                                preferences.threshold_percent,
+                                preferences.revision
+                            );
                         } else {
                             // Re-read settings at execution, so disabling from another window wins.
                             super::memory_release::execute_configured(

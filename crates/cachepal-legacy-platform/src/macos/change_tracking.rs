@@ -1115,8 +1115,10 @@ mod tests {
     #[test]
     #[ignore = "executed explicitly by the real FSEvents change-detection validation"]
     fn real_monitor_observes_change_after_clean() {
-        let root =
-            std::env::temp_dir().join(format!("cachepal-legacy-fsevents-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "cachepal-legacy-fsevents-test-{}",
+            std::process::id()
+        ));
         fs::create_dir_all(&root).expect("FSEvents fixture directory should be created");
         let monitor = stable_clean_monitor(&root);
         let file_path = root.join("changed.bin");

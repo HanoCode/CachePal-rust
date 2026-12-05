@@ -226,7 +226,8 @@ fn case(results: &mut Vec<serde_json::Value>, name: &str, action: impl FnOnce())
 #[ignore = "creates and cleans only generated native browser profiles; run explicitly on a Windows test machine"]
 fn native_privacy_execution_matrix() {
     let directory = PathBuf::from(
-        std::env::var_os("CACHEPAL_LEGACY_PRIVACY_VALIDATION_DIR").expect("set an evidence directory"),
+        std::env::var_os("CACHEPAL_LEGACY_PRIVACY_VALIDATION_DIR")
+            .expect("set an evidence directory"),
     );
     fs::create_dir_all(&directory).unwrap();
     let run = directory.join(format!("matrix-{}", std::process::id()));
@@ -632,12 +633,14 @@ fn native_privacy_execution_matrix() {
         &mut results,
         "macos_only_cache_rule_is_rejected_on_windows",
         || {
-            let error = cachepal_legacy_core::CleanupService::execute(cachepal_legacy_core::CleanupRequest {
-                rule_ids: vec!["special.additional-user-caches".into()],
-                dry_run: false,
-                project_roots: Vec::new(),
-                source_selections: Vec::new(),
-            })
+            let error = cachepal_legacy_core::CleanupService::execute(
+                cachepal_legacy_core::CleanupRequest {
+                    rule_ids: vec!["special.additional-user-caches".into()],
+                    dry_run: false,
+                    project_roots: Vec::new(),
+                    source_selections: Vec::new(),
+                },
+            )
             .unwrap_err();
             assert_eq!(error.code(), CoreErrorCode::InvalidInput);
             assert!(error.to_string().contains("unknown rule"));

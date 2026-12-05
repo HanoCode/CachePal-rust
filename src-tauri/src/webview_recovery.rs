@@ -71,15 +71,15 @@ impl RecoveryBudget {
 }
 
 #[cfg(windows)]
-pub(crate) use native::{install, RecoveryState};
+pub(crate) use native::{RecoveryState, install};
 
 #[cfg(windows)]
 mod native {
     use std::{
         collections::HashMap,
         sync::{
-            atomic::{AtomicBool, Ordering},
             Mutex,
+            atomic::{AtomicBool, Ordering},
         },
     };
     use tauri::Manager;

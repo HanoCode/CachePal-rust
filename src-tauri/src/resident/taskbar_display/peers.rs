@@ -2,12 +2,12 @@
 //! native bounds matter even when an owner-drawn surface exposes no UIA controls.
 use super::layout::Bounds;
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
-        Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONULL},
+        Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow},
         UI::WindowsAndMessaging::*,
     },
+    core::w,
 };
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -166,7 +166,7 @@ mod tests {
     fn detached_search_continues_after_an_offscreen_first_match() {
         unsafe {
             use windows_sys::Win32::UI::HiDpi::{
-                SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
             };
             let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let outside =
@@ -226,7 +226,7 @@ mod tests {
                 EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
             };
             use windows_sys::Win32::UI::HiDpi::{
-                SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
             };
             let previous_dpi =
                 SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

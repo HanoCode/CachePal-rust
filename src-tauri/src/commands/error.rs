@@ -90,7 +90,9 @@ impl CommandError {
             }
             // A failed postflight can follow a successful write. Preserve that uncertainty so
             // adapters refresh native state instead of presenting a retry against stale data.
-            if error.mutation_state() == cachepal_legacy_platform::PlatformMutationState::MayHaveChanged {
+            if error.mutation_state()
+                == cachepal_legacy_platform::PlatformMutationState::MayHaveChanged
+            {
                 command_error
                     .details
                     .insert("mutationState", "mayHaveChanged");
@@ -282,8 +284,10 @@ mod tests {
         assert_eq!(json["retryable"], false);
         assert!(json["details"].get("mutationState").is_none());
         let uncertain = CoreError::from(
-            cachepal_legacy_platform::PlatformError::operation_failed("private verification detail")
-                .with_possible_side_effects(),
+            cachepal_legacy_platform::PlatformError::operation_failed(
+                "private verification detail",
+            )
+            .with_possible_side_effects(),
         );
         let json = serde_json::to_value(CommandError::operation(
             "remove_application_record",

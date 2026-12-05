@@ -20,7 +20,11 @@ pub struct SnapshotInput {
 }
 
 fn str_of(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 fn i64_of(v: &Value, key: &str) -> i64 {
@@ -132,7 +136,14 @@ fn make_fact(domain: Domain, v: &Value) -> Fact {
         }
     }
     // 启动项状态字段
-    for key in ["runAtLoad", "loaded", "disabled", "unknown", "appleSystem", "canToggle"] {
+    for key in [
+        "runAtLoad",
+        "loaded",
+        "disabled",
+        "unknown",
+        "appleSystem",
+        "canToggle",
+    ] {
         if let Some(val) = v.get(key) {
             extra.insert(key.into(), val.clone());
         }
@@ -140,7 +151,9 @@ fn make_fact(domain: Domain, v: &Value) -> Fact {
     Fact {
         id: fact_id(v),
         name: display_name(v).if_empty_then("未命名"),
-        category: str_of(v, "category").if_empty_then(str_of(v, "vendor")).if_empty_then("other"),
+        category: str_of(v, "category")
+            .if_empty_then(str_of(v, "vendor"))
+            .if_empty_then("other"),
         size_bytes,
         item_count: i64_of(v, "itemCount").max(i64_of(v, "fileCount")),
         risk,
@@ -261,13 +274,38 @@ pub fn facts_from_result(domain: Domain, payload: &Value) -> Vec<Value> {
                         .filter(|(k, _)| {
                             matches!(
                                 k.as_str(),
-                                "id" | "ruleId" | "name" | "label" | "category" | "vendor"
-                                    | "kind" | "risk" | "sizeBytes" | "bytes" | "size"
-                                    | "sizeMB" | "itemCount" | "fileCount" | "impact" | "note"
-                                    | "selectable" | "canToggle" | "canUninstall" | "running"
-                                    | "protected" | "uninstallMode" | "isDir" | "modifiedAt"
-                                    | "modified" | "runAtLoad" | "loaded" | "disabled" | "unknown"
-                                    | "appleSystem" | "bundleId" | "verdict" | "reviewReason"
+                                "id" | "ruleId"
+                                    | "name"
+                                    | "label"
+                                    | "category"
+                                    | "vendor"
+                                    | "kind"
+                                    | "risk"
+                                    | "sizeBytes"
+                                    | "bytes"
+                                    | "size"
+                                    | "sizeMB"
+                                    | "itemCount"
+                                    | "fileCount"
+                                    | "impact"
+                                    | "note"
+                                    | "selectable"
+                                    | "canToggle"
+                                    | "canUninstall"
+                                    | "running"
+                                    | "protected"
+                                    | "uninstallMode"
+                                    | "isDir"
+                                    | "modifiedAt"
+                                    | "modified"
+                                    | "runAtLoad"
+                                    | "loaded"
+                                    | "disabled"
+                                    | "unknown"
+                                    | "appleSystem"
+                                    | "bundleId"
+                                    | "verdict"
+                                    | "reviewReason"
                             )
                         })
                         .map(|(k, v)| (k.clone(), v.clone()))
@@ -370,20 +408,32 @@ fn domain_filter(
     let allowed = match snapshot.domain {
         // 启动项允许切换（可逆向）；卸载/残留只读查看。
         Domain::Startup => |a: &explain::Action| {
-            matches!(a, explain::Action::NavigateTo | explain::Action::ShowDetails | explain::Action::RunScan)
+            matches!(
+                a,
+                explain::Action::NavigateTo
+                    | explain::Action::ShowDetails
+                    | explain::Action::RunScan
+            )
         },
         Domain::Uninstall | Domain::Residues | Domain::Duplicates | Domain::Privacy => {
             |a: &explain::Action| {
-                matches!(a, explain::Action::NavigateTo | explain::Action::ShowDetails)
+                matches!(
+                    a,
+                    explain::Action::NavigateTo | explain::Action::ShowDetails
+                )
             }
         }
         _ => |a: &explain::Action| {
-            matches!(a, explain::Action::NavigateTo | explain::Action::ShowDetails | explain::Action::RunScan | explain::Action::ApplyOptimization)
+            matches!(
+                a,
+                explain::Action::NavigateTo
+                    | explain::Action::ShowDetails
+                    | explain::Action::RunScan
+                    | explain::Action::ApplyOptimization
+            )
         },
     };
-    result
-        .suggestions
-        .retain(|advice| allowed(&advice.action));
+    result.suggestions.retain(|advice| allowed(&advice.action));
     result
 }
 
@@ -429,7 +479,9 @@ pub fn feedback_stats() -> Value {
         let Ok(fb) = serde_json::from_str::<explain::Feedback>(line) else {
             continue;
         };
-        let entry = per_domain.entry(fb.domain.as_str().to_string()).or_default();
+        let entry = per_domain
+            .entry(fb.domain.as_str().to_string())
+            .or_default();
         entry.1 += 1;
         if fb.useful {
             entry.0 += 1;
@@ -488,10 +540,9 @@ pub fn snapshot_from_cross(input: CrossInput) -> AnalysisSnapshot {
 pub fn analyze_cross(input: CrossInput) -> Value {
     let mut combined = snapshot_from_cross(input);
     // 记录参与组合的部分数。
-    combined.metrics.insert(
-        "crossPartCount".into(),
-        json!(combined.facts.len() as i64),
-    );
+    combined
+        .metrics
+        .insert("crossPartCount".into(), json!(combined.facts.len() as i64));
     let settings = crate::settings::SettingsService::new().load();
     let ai_enabled = settings
         .get("aiExplain")
@@ -559,10 +610,12 @@ mod tests {
     fn deterministic_result_has_only_readonly_actions() {
         let snap = explain::AnalysisSnapshot::new(Domain::Startup);
         let result = deterministic_result(&snap, explain::AnalysisStatus::Disabled);
-        assert!(result
-            .suggestions
-            .iter()
-            .all(|a| a.action == explain::Action::RunScan));
+        assert!(
+            result
+                .suggestions
+                .iter()
+                .all(|a| a.action == explain::Action::RunScan)
+        );
     }
 
     #[test]
@@ -642,7 +695,12 @@ mod tests {
         });
         let snap = snapshot_from_result("large-files", &payload);
         assert_eq!(snap.facts[0].size_bytes, 2048);
-        assert!(!serde_json::to_value(&snap).unwrap().to_string().contains("/x/a"));
+        assert!(
+            !serde_json::to_value(&snap)
+                .unwrap()
+                .to_string()
+                .contains("/x/a")
+        );
     }
 
     #[test]
@@ -657,7 +715,12 @@ mod tests {
         assert_eq!(snap.facts.len(), 2);
         assert!(snap.facts[0].selectable);
         assert!(!snap.facts[1].selectable);
-        assert!(!serde_json::to_value(&snap).unwrap().to_string().contains("/L/L"));
+        assert!(
+            !serde_json::to_value(&snap)
+                .unwrap()
+                .to_string()
+                .contains("/L/L")
+        );
     }
 
     #[test]
@@ -679,7 +742,12 @@ mod tests {
         let snap = snapshot_from_result("uninstall", &payload);
         assert_eq!(snap.facts[0].id, "com.old.app");
         assert!(snap.facts[0].selectable);
-        assert!(!serde_json::to_value(&snap).unwrap().to_string().contains("/Applications/OldApp.app"));
+        assert!(
+            !serde_json::to_value(&snap)
+                .unwrap()
+                .to_string()
+                .contains("/Applications/OldApp.app")
+        );
     }
 
     #[test]
@@ -696,7 +764,12 @@ mod tests {
         assert_eq!(snap.facts.len(), 1);
         assert_eq!(snap.facts[0].id, "claude-cache");
         assert!(snap.facts[0].selectable);
-        assert!(!serde_json::to_value(&snap).unwrap().to_string().contains("/L/.claude"));
+        assert!(
+            !serde_json::to_value(&snap)
+                .unwrap()
+                .to_string()
+                .contains("/L/.claude")
+        );
     }
 
     #[test]
@@ -736,7 +809,11 @@ mod tests {
         assert!(snap.facts.iter().any(|f| f.id == "claude-cache"));
         assert!(snap.facts.iter().any(|f| f.id == "node_modules"));
         // 磁盘域条目被正确识别为可清理（bytes 字段 → sizeBytes）。
-        assert!(snap.facts.iter().any(|f| f.id == "node_modules" && f.selectable));
+        assert!(
+            snap.facts
+                .iter()
+                .any(|f| f.id == "node_modules" && f.selectable)
+        );
     }
 
     #[test]

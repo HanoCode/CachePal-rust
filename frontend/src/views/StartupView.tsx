@@ -6,6 +6,7 @@ import { Drawer } from "@/components/Drawer";
 import { BreadcrumbBack } from "@/components/BreadcrumbBack";
 import { ToolEmptyState } from "@/components/FileScanIntro";
 import { ToolPageShell, toolIconClass, toolRowClass, toolTabClass } from "@/components/ToolPageShell";
+import { AIExplainPanel, type ExplainSubject } from "@/components/AIExplainPanel";
 import { ScanState } from "@/components/ScanState";
 import { useT } from "@/lib/i18n";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -45,6 +46,7 @@ export function StartupView() {
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
   const [overview, setOverview] = useState<StartupAIOverview | null>(null);
   const [overviewBusy, setOverviewBusy] = useState(false);
+  const [explain, setExplain] = useState<ExplainSubject | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -133,7 +135,7 @@ export function StartupView() {
       {loading ? (
         <ScanState title={tt("正在读取启动项")} description={tt("只读枚举登录时自动运行的应用与后台服务")} rows={5} />
       ) : (
-        visible.map((item) => <article key={item.label} className="transition-colors hover:bg-surface-2/30"><div className={toolRowClass}><button type="button" onClick={() => setDetail(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><AppIcon item={item} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2"><strong className="truncate text-md">{item.label}</strong><span className="rounded-full bg-surface-2 px-2 py-0.5 text-2xs text-text-muted">{item.kind || (item.source === "system" ? tt("系统后台启动项") : tt("用户后台启动项"))}</span></span><Hint content={item.program || item.path}><span className="mt-1 block truncate text-xs text-text-muted">{item.program || item.path}</span></Hint></span></button><span className={`hidden rounded-full px-2 py-0.5 text-2xs md:inline ${item.disabled ? "bg-surface-2 text-text-muted" : item.unknown ? "bg-redownload-soft text-redownload" : "bg-regenerable-soft text-regenerable"}`}>{statusLabel(item, tt)}</span>{item.canToggle && !item.unknown ? <button type="button" role="switch" aria-checked={!item.disabled} aria-label={`${item.label} ${tt("启用")}`} disabled={busyLabel === item.label} onClick={() => void toggle(item, item.disabled)} className={`relative h-6 w-11 shrink-0 rounded-full p-1 transition-colors ${item.disabled ? "bg-border" : "bg-accent"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${item.disabled ? "translate-x-0" : "translate-x-5"}`} /></button> : <span className="flex shrink-0 items-center gap-1 text-2xs text-text-muted"><ShieldAlert size={13} />{tt("仅查看")}</span>}<button type="button" aria-label={tt("查看详情")} onClick={() => setDetail(item)} className="rounded p-1 text-text-muted hover:bg-surface-2 hover:text-text"><ChevronRight size={16} /></button></div></article>)
+        visible.map((item) => <article key={item.label} className="transition-colors hover:bg-surface-2/30"><div className={toolRowClass}><button type="button" onClick={() => setDetail(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><AppIcon item={item} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2"><strong className="truncate text-md">{item.label}</strong><span className="rounded-full bg-surface-2 px-2 py-0.5 text-2xs text-text-muted">{item.kind || (item.source === "system" ? tt("系统后台启动项") : tt("用户后台启动项"))}</span></span><Hint content={item.program || item.path}><span className="mt-1 block truncate text-xs text-text-muted">{item.program || item.path}</span></Hint></span></button><span className={`hidden rounded-full px-2 py-0.5 text-2xs md:inline ${item.disabled ? "bg-surface-2 text-text-muted" : item.unknown ? "bg-redownload-soft text-redownload" : "bg-regenerable-soft text-regenerable"}`}>{statusLabel(item, tt)}</span>{item.canToggle && !item.unknown ? <button type="button" role="switch" aria-checked={!item.disabled} aria-label={`${item.label} ${tt("启用")}`} disabled={busyLabel === item.label} onClick={() => void toggle(item, item.disabled)} className={`relative h-6 w-11 shrink-0 rounded-full p-1 transition-colors ${item.disabled ? "bg-border" : "bg-accent"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${item.disabled ? "translate-x-0" : "translate-x-5"}`} /></button> : <span className="flex shrink-0 items-center gap-1 text-2xs text-text-muted"><ShieldAlert size={13} />{tt("仅查看")}</span>}<button type="button" aria-label={tt("AI 解读")} title={tt("AI 解读")} onClick={() => setExplain({ title: item.label, facts: { name: item.label, kind: item.kind, source: item.source, disabled: item.disabled, loaded: item.loaded, canToggle: item.canToggle, appleSystem: item.appleSystem } })} className="rounded p-1 text-text-muted hover:text-accent"><Sparkles size={15} /></button><button type="button" aria-label={tt("查看详情")} onClick={() => setDetail(item)} className="rounded p-1 text-text-muted hover:bg-surface-2 hover:text-text"><ChevronRight size={16} /></button></div></article>)
       )}
       {!loading && visible.length === 0 && (
         <ToolEmptyState
@@ -173,5 +175,6 @@ export function StartupView() {
           {detailAI?.message && <p className="mt-2 text-2xs text-text-muted">{detailAI.message}</p>}
         </section></div>}
     </Drawer>
+    {explain && <AIExplainPanel subject={explain} onClose={() => setExplain(null)} />}
   </>;
 }

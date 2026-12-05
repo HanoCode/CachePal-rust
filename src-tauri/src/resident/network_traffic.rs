@@ -1,7 +1,9 @@
 //! Desktop lifecycle adapter for Core's per-interface traffic history.
 use std::{sync::Arc, time::Duration};
 
-use cachepal_legacy_core::{system_resources::network_traffic::NetworkTraffic, CoreError, CoreResult};
+use cachepal_legacy_core::{
+    CoreError, CoreResult, system_resources::network_traffic::NetworkTraffic,
+};
 use tauri::Manager;
 
 use super::runtime::{ResidentReading, ResidentState};

@@ -16,10 +16,7 @@ const TrayPanel = isTrayPanel
   ? React.lazy(() => import("@/components/TrayPanel").then((m) => ({ default: m.TrayPanel })))
   : null;
 
-// 先清掉 index.html 里的内联启动骨架，再挂载 React。
-// 主窗口由 StartupSplash 接着接管这一帧，衔接处不会闪白或闪黑。
-if (!isTrayPanel) document.getElementById("boot-splash")?.remove();
-
+// 启动画面由 React 的 StartupSplash 单独渲染；托盘面板不渲染它。
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     {TrayPanel ? (

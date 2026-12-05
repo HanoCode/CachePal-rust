@@ -29,14 +29,14 @@ pub fn resolve(requested: TaskbarPosition, environment: Environment) -> Edge {
 pub fn read_environment() -> Environment {
     use std::ptr;
     use windows_sys::{
-        core::w,
         Win32::{
             Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
             System::Registry::{
-                RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD,
-                RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+                HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+                RRF_SUBKEY_WOW6464KEY, RegGetValueW,
             },
         },
+        core::w,
     };
     // Fixed-size, read-only registry queries run with the existing shell inspection.
     // Re-read instead of caching failures so access recovery and alignment changes

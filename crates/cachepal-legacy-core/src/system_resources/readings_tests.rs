@@ -430,7 +430,8 @@ fn frequency_baselines_preserve_sample_age_and_failures_never_show_a_clock() {
     use cachepal_legacy_platform::system_resources::cpu::details::CpuFrequencySource;
     use cachepal_legacy_platform::{PlatformError, PlatformErrorCode};
     let mut cache = ResourceCache::default();
-    let detail = |frequency| CpuDetails {
+    let detail = |frequency| {
+        CpuDetails {
         identity: CpuIdentity {
             model: Some("CPU model".into()),
             nominal_frequency_mhz: Some(3700.0),
@@ -440,6 +441,7 @@ fn frequency_baselines_preserve_sample_age_and_failures_never_show_a_clock() {
         },
         frequency,
         temperature: None,
+    }
     };
     cache.cpu_details(
         detail(Some(Ok(Some(CpuFrequency {
@@ -967,7 +969,8 @@ fn memory_overview_updates_preserve_detail_timestamp_and_empty_samples_clear_row
             used_bytes: 40,
             free_bytes: 60,
             swap_used_bytes: 0,
-            pressure: cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
+            pressure:
+                cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
             used_percent: 40,
         },
         processes,
@@ -995,7 +998,8 @@ fn memory_overview_updates_preserve_detail_timestamp_and_empty_samples_clear_row
     cache.memory(sample(
         13000,
         Some(ProcessMemorySummary {
-            usage_kind: cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
+            usage_kind:
+                cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
             applications: vec![],
             readable_process_count: 0,
             omitted_process_count: 0,
@@ -1223,7 +1227,8 @@ fn memory_history_contains_occupancy_and_clears_on_demand_reset() {
                 used_bytes: 80,
                 free_bytes: 20,
                 swap_used_bytes: 5,
-                pressure: cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
+                pressure:
+                    cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
                 used_percent: 80,
             },
             processes: None,

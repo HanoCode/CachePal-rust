@@ -133,12 +133,14 @@ impl ResourceCache {
                 // An unrelated completion cannot be reused as this disk's observation.
                 let status = match result {
                     Err(error)
-                        if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported =>
+                        if error.code()
+                            == cachepal_legacy_platform::PlatformErrorCode::Unsupported =>
                     {
                         MetricStatus::Unsupported
                     }
                     Err(error)
-                        if error.code() == cachepal_legacy_platform::PlatformErrorCode::ItemChanged =>
+                        if error.code()
+                            == cachepal_legacy_platform::PlatformErrorCode::ItemChanged =>
                     {
                         MetricStatus::Disconnected
                     }

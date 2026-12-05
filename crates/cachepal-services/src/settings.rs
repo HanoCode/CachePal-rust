@@ -110,7 +110,7 @@ const DEFAULTS: &str = r#"{
   "aiReasoning": "default",
   "aiTemperature": "nil, // 服务商默认",
   "aiMaxTokens": "nil, // 服务商默认",
-  "aiTimeoutMs": 8000,
+  "aiTimeoutMs": 600000,
   "aiBatchSize": 20,
   "aiCustomHeaders": "[]AiHeader{}",
   "modelPrices": "[]ModelPrice{}",
@@ -252,7 +252,8 @@ impl SettingsService {
             timeout_ms: settings
                 .get("aiTimeoutMs")
                 .and_then(Value::as_u64)
-                .unwrap_or(8_000),
+                .unwrap_or(cachepal_ai::AI_TIMEOUT_FLOOR_MS)
+                .max(cachepal_ai::AI_TIMEOUT_FLOOR_MS),
         }
     }
 
@@ -307,10 +308,13 @@ impl SettingsService {
                 .to_string(),
             temperature: settings.get("aiTemperature").and_then(Value::as_f64),
             max_tokens: settings.get("aiMaxTokens").and_then(Value::as_i64),
-            timeout: settings
-                .get("aiTimeoutMs")
-                .and_then(Value::as_u64)
-                .map(std::time::Duration::from_millis),
+            timeout: Some(std::time::Duration::from_millis(
+                settings
+                    .get("aiTimeoutMs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(cachepal_ai::AI_TIMEOUT_FLOOR_MS)
+                    .max(cachepal_ai::AI_TIMEOUT_FLOOR_MS),
+            )),
             headers,
         }
     }

@@ -1,6 +1,8 @@
 import { useState, useCallback } from "react";
 import { Sparkles, Loader2, Check, X, ThumbsUp, RefreshCw } from "lucide-react";
 import { Button } from "@/components/Button";
+import { AIExplainPanel, type ExplainSubject } from "@/components/AIExplainPanel";
+import { sanitizeFacts } from "@/services/aiChat";
 import { useT } from "@/lib/i18n";
 import {
   analyzeAISnapshot,
@@ -53,8 +55,14 @@ export function AIAnalysisCard({
   const [result, setResult] = useState<AIAnalysisResult | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState<Set<number>>(new Set());
+  const [explain, setExplain] = useState<ExplainSubject | null>(null);
 
   const running = loading;
+  const explainSource = items?.length ? items : scanResult;
+  const explainFacts = sanitizeFacts(explainSource, 8);
+  const explainSubject: ExplainSubject | null = explainFacts.length
+    ? { title: `${domain} · 共 ${explainFacts.length} 项扫描结果`, facts: { items: explainFacts } }
+    : null;
 
   const run = useCallback(async () => {
     setLoading(true);
@@ -114,6 +122,17 @@ export function AIAnalysisCard({
           {t("AI 分析")}
         </div>
         <div className="flex items-center gap-1">
+          {explainSubject && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setExplain(explainSubject)}
+              aria-label={t("AI 解读")}
+            >
+              <Sparkles size={14} />
+              {t("AI 解读")}
+            </Button>
+          )}
           {result && !running && (
             <Button variant="ghost" size="sm" onClick={run} aria-label={t("重新分析")}>
               <RefreshCw size={14} />
@@ -203,6 +222,7 @@ export function AIAnalysisCard({
           </p>
         </>
       )}
+      {explain && <AIExplainPanel subject={explain} onClose={() => setExplain(null)} />}
     </div>
   );
 }

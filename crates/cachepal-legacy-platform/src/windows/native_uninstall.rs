@@ -2438,8 +2438,9 @@ mod tests {
     #[test]
     #[ignore = "uninstalls only the explicitly named current-user Scoop fixture"]
     fn real_scoop_fixture_uninstalls_and_verifies_absence() {
-        let package_name = std::env::var("CACHEPAL_LEGACY_TEST_SCOOP_UNINSTALL_PACKAGE")
-            .expect("set CACHEPAL_LEGACY_TEST_SCOOP_UNINSTALL_PACKAGE to a disposable Scoop package");
+        let package_name = std::env::var("CACHEPAL_LEGACY_TEST_SCOOP_UNINSTALL_PACKAGE").expect(
+            "set CACHEPAL_LEGACY_TEST_SCOOP_UNINSTALL_PACKAGE to a disposable Scoop package",
+        );
         let install_root = package_locations::scoop_roots()
             .into_iter()
             .find(|root| {

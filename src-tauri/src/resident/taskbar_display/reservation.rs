@@ -9,7 +9,7 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 use tauri::Manager;
@@ -239,8 +239,7 @@ pub fn run_helper_mode(args: impl IntoIterator<Item = std::ffi::OsString>) -> Op
     let Some(log_file) = args.next().map(PathBuf::from) else {
         return Some(2);
     };
-    if args.next().is_some() || log_file.file_name() != Some(std::ffi::OsStr::new("CachePal.log"))
-    {
+    if args.next().is_some() || log_file.file_name() != Some(std::ffi::OsStr::new("CachePal.log")) {
         return Some(2);
     }
     unsafe {

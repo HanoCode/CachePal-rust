@@ -2034,7 +2034,9 @@ mod tests {
 
         let (ssd_workers, ssd_classes) = scan_worker_count(
             &plan,
-            &[volume(cachepal_legacy_platform::ScanConcurrency::solid_state())],
+            &[volume(
+                cachepal_legacy_platform::ScanConcurrency::solid_state(),
+            )],
             8,
         );
         assert_eq!(ssd_workers, 4);
@@ -2042,16 +2044,18 @@ mod tests {
 
         let (cpu_limited_workers, _) = scan_worker_count(
             &plan,
-            &[volume(cachepal_legacy_platform::ScanConcurrency::solid_state())],
+            &[volume(
+                cachepal_legacy_platform::ScanConcurrency::solid_state(),
+            )],
             2,
         );
         assert_eq!(cpu_limited_workers, 2);
 
         let (removable_workers, removable_classes) = scan_worker_count(
             &plan,
-            &[volume(cachepal_legacy_platform::ScanConcurrency::conservative(
-                ScanDeviceClass::Removable,
-            ))],
+            &[volume(
+                cachepal_legacy_platform::ScanConcurrency::conservative(ScanDeviceClass::Removable),
+            )],
             8,
         );
         assert_eq!(removable_workers, 1);

@@ -1398,8 +1398,10 @@ mod tests {
     #[ignore = "requires a real NTFS volume, read-only volume access, and a USN journal"]
     fn real_usn_validation_distinguishes_root_changes() {
         let _lock = real_usn_test_lock();
-        let fixture =
-            std::env::temp_dir().join(format!("cachepal-legacy-usn-validation-{}", std::process::id()));
+        let fixture = std::env::temp_dir().join(format!(
+            "cachepal-legacy-usn-validation-{}",
+            std::process::id()
+        ));
         let root = fixture.join("root");
         let outside = fixture.join("outside");
         fs::create_dir_all(&root).expect("the in-root USN fixture should be created");
@@ -1440,8 +1442,10 @@ mod tests {
     #[ignore = "requires a real NTFS volume, read-only volume access, and a USN journal"]
     fn real_usn_validation_fails_closed_for_identity_and_observes_delete() {
         let _lock = real_usn_test_lock();
-        let fixture =
-            std::env::temp_dir().join(format!("cachepal-legacy-usn-fail-closed-{}", std::process::id()));
+        let fixture = std::env::temp_dir().join(format!(
+            "cachepal-legacy-usn-fail-closed-{}",
+            std::process::id()
+        ));
         let root = fixture.join("root");
         let child = root.join("child");
         fs::create_dir_all(&child).expect("the deletion fixture should be created");
@@ -1507,8 +1511,10 @@ mod tests {
     #[ignore = "requires a real NTFS volume, read-only volume access, and a USN journal"]
     fn real_usn_validation_observes_modify_rename_and_cross_root_move() {
         let _lock = real_usn_test_lock();
-        let fixture =
-            std::env::temp_dir().join(format!("cachepal-legacy-usn-mutations-{}", std::process::id()));
+        let fixture = std::env::temp_dir().join(format!(
+            "cachepal-legacy-usn-mutations-{}",
+            std::process::id()
+        ));
         let root = fixture.join("root");
         let outside = fixture.join("outside");
         fs::create_dir_all(&root).expect("the changed root fixture should be created");

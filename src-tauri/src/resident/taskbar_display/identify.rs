@@ -4,12 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
+    core::w,
 };
 
 pub(super) fn show() -> Result<(), String> {

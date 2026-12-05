@@ -1069,8 +1069,10 @@ mod tests {
             .validate_path_no_links(Path::new("/tmp"))
             .expect("the macOS system /tmp alias may be used as a scan scope");
 
-        let root =
-            env::temp_dir().join(format!("cachepal-legacy-path-alias-test-{}", std::process::id()));
+        let root = env::temp_dir().join(format!(
+            "cachepal-legacy-path-alias-test-{}",
+            std::process::id()
+        ));
         let target = root.join("target");
         let alias = root.join("custom-link");
         fs::create_dir_all(&target).expect("path-alias fixture directory should be created");

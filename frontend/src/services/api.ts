@@ -873,7 +873,7 @@ export const defaultSettings: Settings = {
   aiReasoning: "default",
   aiTemperature: null, // 服务商默认
   aiMaxTokens: null, // 服务商默认
-  aiTimeoutMs: 8000,
+  aiTimeoutMs: 600000,
   aiBatchSize: 20,
   aiCustomHeaders: [],
   modelPrices: [],
@@ -1101,9 +1101,9 @@ import type {
   SystemAnalysisResult,
 } from "./types";
 
-/** 扫描全部 AI agent：安装状态 + 可清理条目（含大小与风险）。 */
-export async function fetchAiAgents(): Promise<AiAgentsList> {
-  const dto = (await AIAgentsService.List()) as unknown as AiAgentsList;
+/** 扫描 AI agent。stage="agents" 只返回安装状态；"details" 返回缓存等明细。 */
+export async function fetchAiAgents(stage: "agents" | "details" = "details"): Promise<AiAgentsList> {
+  const dto = (await AIAgentsService.List(stage)) as unknown as AiAgentsList;
   return {
     ...dto,
     agents: (dto.agents ?? []).map((a) => ({ ...a, items: a.items ?? [] })),
@@ -1833,6 +1833,8 @@ export interface LargeFilesResult {
   totalCount: number;
   returnedCount: number;
   truncated: boolean;
+  /** 遍历期达到文件数上限，结果不完整（与「仅显示前 2000 项」不同）。 */
+  scanTruncated?: boolean;
   skippedCount: number;
   entries: LargeFileEntry[];
 }

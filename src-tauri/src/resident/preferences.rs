@@ -6,7 +6,7 @@ use std::{
 use tauri::{Emitter, Manager};
 
 pub use super::preference_schema::ResidentPreferences;
-use super::preference_schema::{decode, PREFERENCE_SCHEMA_VERSION};
+use super::preference_schema::{PREFERENCE_SCHEMA_VERSION, decode};
 const FILE: &str = "resident.json";
 
 pub fn load(app: &tauri::AppHandle) -> ResidentPreferences {
@@ -28,13 +28,17 @@ pub fn load(app: &tauri::AppHandle) -> ResidentPreferences {
             match decode(value) {
                 Ok(preferences) => {
                     if previous_version != Some(u64::from(PREFERENCE_SCHEMA_VERSION)) {
-                        log::info!("resident_preferences_migrated from_schema={previous_version:?} to_schema={} persisted=false outcome=loaded_current save_policy=next_explicit_save",
-                            preferences.schema_version);
+                        log::info!(
+                            "resident_preferences_migrated from_schema={previous_version:?} to_schema={} persisted=false outcome=loaded_current save_policy=next_explicit_save",
+                            preferences.schema_version
+                        );
                     }
                     preferences
                 }
                 Err(reason) => {
-                    log::warn!("resident_preferences_invalid schema={previous_version:?} reason={reason} outcome=runtime_defaults_original_preserved");
+                    log::warn!(
+                        "resident_preferences_invalid schema={previous_version:?} reason={reason} outcome=runtime_defaults_original_preserved"
+                    );
                     ResidentPreferences::default()
                 }
             }
@@ -57,10 +61,16 @@ fn save_to_path(path: &Path, preferences: &ResidentPreferences) -> Result<(), Fa
         if let Err(reason) = decode(value.clone()) {
             let stored_version = value.get("schemaVersion").and_then(|value| value.as_u64());
             if reason != "preferences_version" || stored_version.is_none() {
-                log::warn!("resident_preferences_save_rejected stored_schema={stored_version:?} requested_schema={} reason={reason} outcome=original_preserved", preferences.schema_version);
+                log::warn!(
+                    "resident_preferences_save_rejected stored_schema={stored_version:?} requested_schema={} reason={reason} outcome=original_preserved",
+                    preferences.schema_version
+                );
                 return Err(Failure::state(reason));
             }
-            log::warn!("resident_preferences_unknown_schema stored_schema={stored_version:?} requested_schema={} action=replace_on_explicit_save", preferences.schema_version);
+            log::warn!(
+                "resident_preferences_unknown_schema stored_schema={stored_version:?} requested_schema={} action=replace_on_explicit_save",
+                preferences.schema_version
+            );
         }
     }
     document.insert(
@@ -203,8 +213,11 @@ pub fn apply(
         preferences.floating.always_on_top,
         preferences.floating.locked,
         preferences.floating.click_through,
-        preferences.floating.background_opacity, preferences.floating.snap_to_edges,
-        preferences.floating.font_size, preferences.floating.bold, preferences.floating.background,
+        preferences.floating.background_opacity,
+        preferences.floating.snap_to_edges,
+        preferences.floating.font_size,
+        preferences.floating.bold,
+        preferences.floating.background,
         preferences
             .metrics
             .iter()
@@ -219,7 +232,9 @@ pub fn apply(
         preferences.color_rules,
         preferences.network_interface.is_some(),
         preferences.disk_volume.is_some(),
-        cachepal_legacy_platform::diagnostics::text(preferences.gpu_adapter.as_deref().unwrap_or("automatic")),
+        cachepal_legacy_platform::diagnostics::text(
+            preferences.gpu_adapter.as_deref().unwrap_or("automatic")
+        ),
         preferences.gpu_display,
         preferences.gpu_temperature_display,
         started.elapsed().as_millis()

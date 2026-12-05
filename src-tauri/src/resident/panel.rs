@@ -1,16 +1,16 @@
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::{Arc, atomic::Ordering};
 
 #[cfg(not(target_os = "macos"))]
 use tauri::PhysicalPosition;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use super::{panel_page::PanelPage, runtime::ResidentState, PANEL_LABEL};
+use super::{PANEL_LABEL, panel_page::PanelPage, runtime::ResidentState};
 
 #[cfg(target_os = "macos")]
 mod macos;
 
-const WIDTH: f64 = 390.0;
-const HEIGHT: f64 = 610.0;
+const WIDTH: f64 = 330.0;
+const HEIGHT: f64 = 455.0;
 
 pub const PAGE_EVENT: &str = "resident-panel-page";
 pub const VISIBILITY_EVENT: &str = "resident-panel-visibility";
@@ -231,7 +231,10 @@ fn ensure_created(app: &tauri::AppHandle) -> tauri::Result<()> {
         state.panel_hide_blurs.store(0, Ordering::Relaxed);
         let started = std::time::Instant::now();
         let builder =
-            WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("tray-panel.html".into()))
+            // Vite emits one entry document. The query flag selects TrayPanel
+            // in frontend/src/main.tsx; using a missing HTML pathname makes
+            // the asset server fall back to the main application document.
+            WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("index.html?tray=1".into()))
                 .title("CachePal")
                 .inner_size(WIDTH, HEIGHT)
                 .resizable(false)
@@ -414,7 +417,7 @@ fn ignore_queued_blur(pending: &std::sync::atomic::AtomicU32, focused: bool) -> 
 fn tray_owns_focus(app: &tauri::AppHandle) -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetForegroundWindow, WindowFromPoint, GA_ROOT,
+        GA_ROOT, GetAncestor, GetForegroundWindow, WindowFromPoint,
     };
     let Some(window) = app.get_webview_window(PANEL_LABEL) else {
         return false;
@@ -592,6 +595,9 @@ pub fn hide(app: &tauri::AppHandle) {
 pub fn ready(app: &tauri::AppHandle) {
     let state = app.state::<Arc<ResidentState>>();
     state.panel_ready.store(true, Ordering::Relaxed);
+    // Publish a full snapshot now that a listener exists; otherwise the panel
+    // can keep the pre-sampling reading with empty process rows.
+    state.wake();
     // A prewarmed page becoming ready must not reveal itself or steal focus.
     log::info!("resident_panel_ready");
 }

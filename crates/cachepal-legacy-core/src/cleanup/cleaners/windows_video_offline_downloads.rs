@@ -242,7 +242,10 @@ pub(super) fn execute(
 
     let mut staged = Vec::new();
     for path in &candidate.paths {
-        let stage = path.with_file_name(format!(".cachepal-legacy-video-stage-{}", uuid::Uuid::new_v4()));
+        let stage = path.with_file_name(format!(
+            ".cachepal-legacy-video-stage-{}",
+            uuid::Uuid::new_v4()
+        ));
         if prepare_path_for_permanent_delete(path).is_err() || fs::rename(path, &stage).is_err() {
             restore_staged(app, &staged);
             return failed(

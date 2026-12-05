@@ -322,18 +322,22 @@ mod tests {
             bottom: 1080,
         };
         assert!(rect(-1920, 0).fits_in(monitor));
-        assert!(!Bounds {
-            top: 1078,
-            bottom: 1118,
-            ..rect(-1920, 0)
-        }
-        .fits_in(monitor));
-        assert!(!Bounds {
-            top: -38,
-            bottom: 2,
-            ..rect(-1920, 0)
-        }
-        .fits_in(monitor));
+        assert!(
+            !Bounds {
+                top: 1078,
+                bottom: 1118,
+                ..rect(-1920, 0)
+            }
+            .fits_in(monitor)
+        );
+        assert!(
+            !Bounds {
+                top: -38,
+                bottom: 2,
+                ..rect(-1920, 0)
+            }
+            .fits_in(monitor)
+        );
     }
     #[test]
     fn hit_testing_excludes_right_and_bottom_edges() {
@@ -438,24 +442,28 @@ mod tests {
                 if preference == Edge::Left { 206 } else { 1244 }
             );
             assert!(actual.fits_in(bar));
-            assert!(occupied
-                .iter()
-                .all(|r| actual.bottom <= r.top || actual.top >= r.bottom));
+            assert!(
+                occupied
+                    .iter()
+                    .all(|r| actual.bottom <= r.top || actual.top >= r.bottom)
+            );
         }
     }
 
     #[test]
     fn overlap_negative_coordinates_and_side_taskbars_fail_safely() {
-        assert!(place(
-            rect(-1920, 0),
-            &[rect(-1920, -900), rect(-1000, 0)],
-            100,
-            30,
-            4,
-            Edge::Right,
-            true
-        )
-        .is_none());
+        assert!(
+            place(
+                rect(-1920, 0),
+                &[rect(-1920, -900), rect(-1000, 0)],
+                100,
+                30,
+                4,
+                Edge::Right,
+                true
+            )
+            .is_none()
+        );
         let placed = place(
             rect(-1920, 0),
             &[rect(-1920, -1800), rect(-300, 0)],
@@ -467,21 +475,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(placed.left, -604);
-        assert!(place(
-            Bounds {
-                left: 0,
-                top: 0,
-                right: 48,
-                bottom: 1080
-            },
-            &[],
-            100,
-            30,
-            4,
-            Edge::Right,
-            true
-        )
-        .is_none());
+        assert!(
+            place(
+                Bounds {
+                    left: 0,
+                    top: 0,
+                    right: 48,
+                    bottom: 1080
+                },
+                &[],
+                100,
+                30,
+                4,
+                Edge::Right,
+                true
+            )
+            .is_none()
+        );
         assert!(place(rect(0, 1920), &[], 100, 50, 4, Edge::Right, true).is_none());
     }
 }

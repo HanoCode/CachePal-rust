@@ -46,11 +46,7 @@ pub(super) fn rate_title(bytes: f64, base: f64) -> String {
 pub(super) fn displayed_power(value: f64) -> f64 {
     // Sub-watt readings display as a range, so integer color rules use its
     // lower bound rather than treating a nonzero reading as idle.
-    if value < 1.0 {
-        0.0
-    } else {
-        value.round()
-    }
+    if value < 1.0 { 0.0 } else { value.round() }
 }
 
 pub(super) fn power_digits(value: f64) -> String {

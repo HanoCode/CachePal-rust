@@ -6,15 +6,15 @@ use cachepal_legacy_core::system_resources::readings::ResourceReadings;
 use serde::Serialize;
 use std::{
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{self, SyncSender},
-        Arc, Mutex,
     },
     time::Instant,
 };
 use tauri::{Listener, Manager};
 
-use super::{preferences::ResidentPreferences, sampling_workers::SamplingEvent, TRAY_ID};
+use super::{TRAY_ID, preferences::ResidentPreferences, sampling_workers::SamplingEvent};
 
 pub const READING_EVENT: &str = "resident-reading";
 

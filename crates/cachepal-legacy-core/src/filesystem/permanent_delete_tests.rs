@@ -313,19 +313,22 @@ fn name_guard_preserves_descendants_created_after_preflight() {
         let path = sandbox.0.join("guarded-directory");
         fs::create_dir(&path).unwrap();
         let prepared = prepare_path_for_permanent_delete(&path).unwrap();
-        let names =
-            cachepal_legacy_platform::NameExclusions::compile(&[cachepal_legacy_platform::ScanNameExclusion {
+        let names = cachepal_legacy_platform::NameExclusions::compile(&[
+            cachepal_legacy_platform::ScanNameExclusion {
                 name: "keep".into(),
                 kind,
-            }])
-            .unwrap();
+            },
+        ])
+        .unwrap();
         // The parent identity remains valid when a protected child appears after preflight.
         let protected = path.join("keep");
         match kind {
             cachepal_legacy_platform::ExcludedNameKind::File => {
                 fs::write(&protected, b"protected").unwrap()
             }
-            cachepal_legacy_platform::ExcludedNameKind::Folder => fs::create_dir(&protected).unwrap(),
+            cachepal_legacy_platform::ExcludedNameKind::Folder => {
+                fs::create_dir(&protected).unwrap()
+            }
         }
         let error = delete_directory_tree_with_name_exclusions(prepared, 0, 0, &names, &|| false)
             .unwrap_err();

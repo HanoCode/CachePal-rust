@@ -60,7 +60,10 @@ impl PollingWorkers {
                 worker.slot.retire();
                 worker.closed_until_ms = Some(now_ms.saturating_add(30_000));
                 failed.push(worker.task);
-                log::error!("resident_sampling_worker_exited task={:?} outcome=defer_restart retry_after_ms=30000", worker.task);
+                log::error!(
+                    "resident_sampling_worker_exited task={:?} outcome=defer_restart retry_after_ms=30000",
+                    worker.task
+                );
             }
             if let Some(until) = worker.closed_until_ms {
                 if !worker.slot.demand.active || now_ms < until {
@@ -93,7 +96,10 @@ impl PollingWorkers {
                         worker.closed_until_ms = Some(now_ms.saturating_add(30_000));
                         worker.slot.postpone_after(now_ms, 30_000);
                         failed.push(worker.task);
-                        log::error!("resident_sampling_worker_closed task={:?} outcome=defer_restart retry_after_ms=30000", worker.task);
+                        log::error!(
+                            "resident_sampling_worker_closed task={:?} outcome=defer_restart retry_after_ms=30000",
+                            worker.task
+                        );
                     }
                 }
             }
@@ -174,7 +180,22 @@ fn update(worker: &mut Worker, demand: Demand, cache: &mut ResourceCache) {
     let selection_changed = worker.slot.demand.selection != demand.selection;
     if worker.slot.update(demand) {
         let demand = &worker.slot.demand;
-        log::info!("resident_sampling_demand task={:?} active={} detailed={} temperature={} live_battery={} prepare_battery={} system_power={} component_power={} fan_speed={} catalogue_only={} has_selection={} interval_ms={} baseline_generation={}", worker.task, demand.active, demand.detailed, demand.temperature, demand.battery, demand.prepare_battery, demand.system_power, demand.component_power, demand.fan_speed, demand.catalogue_only, demand.selection.is_some(), worker.task.interval_ms(demand), worker.slot.baseline_generation());
+        log::info!(
+            "resident_sampling_demand task={:?} active={} detailed={} temperature={} live_battery={} prepare_battery={} system_power={} component_power={} fan_speed={} catalogue_only={} has_selection={} interval_ms={} baseline_generation={}",
+            worker.task,
+            demand.active,
+            demand.detailed,
+            demand.temperature,
+            demand.battery,
+            demand.prepare_battery,
+            demand.system_power,
+            demand.component_power,
+            demand.fan_speed,
+            demand.catalogue_only,
+            demand.selection.is_some(),
+            worker.task.interval_ms(demand),
+            worker.slot.baseline_generation()
+        );
         if worker.task == Task::DiskIo {
             cache.stop_disk_io();
         }

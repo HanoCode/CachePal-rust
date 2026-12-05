@@ -1,11 +1,11 @@
 //! A nonactivating AppKit panel hosts the existing, Tauri-owned WebView.
 use std::{
     cell::RefCell,
-    sync::{atomic::Ordering, Arc},
+    sync::{Arc, atomic::Ordering},
 };
 
 use objc2::{
-    define_class, msg_send, rc::Retained, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
 };
 use objc2_app_kit::{
     NSBackingStoreType, NSPanel, NSScreen, NSView, NSWindow, NSWindowButton, NSWindowStyleMask,

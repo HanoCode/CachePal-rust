@@ -53,8 +53,8 @@ fn persistent_digest(root: &Path) -> (u64, blake3::Hash) {
 #[ignore = "inspects or clears only the real Vesktop cache after explicit opt-in"]
 fn vesktop_real_cache_lifecycle_validation() {
     let _lock = crate::shared::operation::test_operation_lock();
-    let mode =
-        std::env::var("CACHEPAL_LEGACY_VERIFY_VESKTOP").expect("explicit blocked or apply mode required");
+    let mode = std::env::var("CACHEPAL_LEGACY_VERIFY_VESKTOP")
+        .expect("explicit blocked or apply mode required");
     assert!(["blocked", "apply"].contains(&mode.as_str()));
     #[cfg(target_os = "macos")]
     let root = current_platform()

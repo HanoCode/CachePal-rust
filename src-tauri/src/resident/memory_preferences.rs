@@ -2,8 +2,8 @@
 use super::diagnostics::Failure;
 use cachepal_legacy_core::system_resources::release_policy::ReleasePreferences;
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
     Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
 };
 use tauri::{Emitter, Manager};
 use tauri_plugin_store::StoreExt;
@@ -31,7 +31,16 @@ pub fn install(app: &tauri::AppHandle) {
     })();
     let writable = loaded.is_ok();
     if let Ok(preferences) = &loaded {
-        log::info!("memory_release_preferences_loaded platform={} revision={} automatic={} interval_minutes={} threshold_percent={} skip_foreground={} exclusions={}", std::env::consts::OS, preferences.revision, preferences.automatic, preferences.interval_minutes, preferences.threshold_percent, preferences.skip_foreground, preferences.exclusions.len());
+        log::info!(
+            "memory_release_preferences_loaded platform={} revision={} automatic={} interval_minutes={} threshold_percent={} skip_foreground={} exclusions={}",
+            std::env::consts::OS,
+            preferences.revision,
+            preferences.automatic,
+            preferences.interval_minutes,
+            preferences.threshold_percent,
+            preferences.skip_foreground,
+            preferences.exclusions.len()
+        );
     }
     let state = Arc::new(MemoryReleaseState {
         preferences: Mutex::new(loaded.unwrap_or_default()),
@@ -120,7 +129,15 @@ pub fn save(
     }
     *current = preferences.clone();
     drop(current);
-    log::info!("memory_release_preferences_saved revision={} automatic={} interval_minutes={} threshold_percent={} skip_foreground={} exclusions={}", preferences.revision, preferences.automatic, preferences.interval_minutes, preferences.threshold_percent, preferences.skip_foreground, preferences.exclusions.len());
+    log::info!(
+        "memory_release_preferences_saved revision={} automatic={} interval_minutes={} threshold_percent={} skip_foreground={} exclusions={}",
+        preferences.revision,
+        preferences.automatic,
+        preferences.interval_minutes,
+        preferences.threshold_percent,
+        preferences.skip_foreground,
+        preferences.exclusions.len()
+    );
     if let Err(e) = app.emit(EVENT, &preferences) {
         Failure::record("memory_preferences_notify", &e);
     }

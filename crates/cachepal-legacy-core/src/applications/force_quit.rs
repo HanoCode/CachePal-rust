@@ -4,7 +4,9 @@ use super::{
     running_identity,
 };
 use crate::{CoreError, CoreResult};
-use cachepal_legacy_platform::system_resources::memory::{MemorySampler, MemorySource, ProcessMemory};
+use cachepal_legacy_platform::system_resources::memory::{
+    MemorySampler, MemorySource, ProcessMemory,
+};
 use serde::Serialize;
 use std::{path::Path, time::Instant};
 

@@ -1,6 +1,6 @@
 //! Pointer hit testing and the taskbar context menu stay on the native thread.
 use super::Window;
-use crate::resident::{main_window, tray_display::labels::Labels};
+use crate::resident::{main_window, panel, tray_display::labels::Labels};
 use std::ptr;
 use windows_sys::Win32::{
     Foundation::*, Graphics::Gdi::InvalidateRect, UI::WindowsAndMessaging::*,
@@ -17,6 +17,25 @@ impl Window {
         if self.hover != hover {
             self.hover = hover;
             InvalidateRect(hwnd, ptr::null(), 0);
+        }
+    }
+
+    pub(super) fn click(&self) {
+        let Some(index) = self.hover else {
+            return;
+        };
+        let Some(column) = self.columns.get(index) else {
+            return;
+        };
+        let result = if column.id == crate::resident::tray_display::display_entry::DisplayId::App {
+            panel::toggle_from(&self.service.app, "resident", None)
+        } else if let Some(page) = column.id.page() {
+            panel::toggle_page_from(&self.service.app, "resident", page)
+        } else {
+            return;
+        };
+        if let Err(error) = result {
+            log::warn!("resident_panel_toggle_failed source=taskbar error={error}");
         }
     }
     pub(super) unsafe fn menu(&self, hwnd: HWND) {

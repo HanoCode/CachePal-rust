@@ -1,24 +1,24 @@
 //! Read-only shell inspection on a dedicated COM thread. A stalled accessibility
 //! provider must never delay a click, the Tauri event loop, or resource sampling.
-use super::{layout::Bounds, Service};
+use super::{Service, layout::Bounds};
 use std::{
     ptr,
-    sync::{atomic::Ordering, Arc},
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 use windows::Win32::{Foundation::HWND, System::Com::*, UI::Accessibility::*};
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::RECT,
         UI::{
             HiDpi::{
-                GetDpiForWindow, SetThreadDpiAwarenessContext,
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::*,
         },
     },
+    core::w,
 };
 
 #[derive(Clone)]
@@ -69,10 +69,19 @@ pub fn start(service: Arc<Service>) {
                                     geometry.fallback,
                                 );
                                 if previous_target.as_ref() != Some(&target) {
-                                    log::info!("resident_taskbar_monitor requested={} resolved={} shell=0x{:x} bounds={:?} dpi={} fallback={:?}",
-                                        cachepal_legacy_platform::diagnostics::text(requested.as_deref().unwrap_or("primary")),
-                                        cachepal_legacy_platform::diagnostics::text(&geometry.monitor_id), geometry.shell,
-                                        geometry.monitor_bounds, geometry.dpi, geometry.fallback);
+                                    log::info!(
+                                        "resident_taskbar_monitor requested={} resolved={} shell=0x{:x} bounds={:?} dpi={} fallback={:?}",
+                                        cachepal_legacy_platform::diagnostics::text(
+                                            requested.as_deref().unwrap_or("primary")
+                                        ),
+                                        cachepal_legacy_platform::diagnostics::text(
+                                            &geometry.monitor_id
+                                        ),
+                                        geometry.shell,
+                                        geometry.monitor_bounds,
+                                        geometry.dpi,
+                                        geometry.fallback
+                                    );
                                     previous_target = Some(target);
                                 }
                                 if geometry.hidden {
@@ -91,7 +100,10 @@ pub fn start(service: Arc<Service>) {
                                 if !failed {
                                     log::warn!(
                                         "resident_taskbar_geometry_failed stage=shell_controls requested={} code={}",
-                                        cachepal_legacy_platform::diagnostics::text(requested.as_deref().unwrap_or("primary")), error.code().0
+                                        cachepal_legacy_platform::diagnostics::text(
+                                            requested.as_deref().unwrap_or("primary")
+                                        ),
+                                        error.code().0
                                     );
                                 }
                                 failed = true;

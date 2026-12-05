@@ -1,10 +1,10 @@
 use super::{
-    placement::Placement, sizing::ItemMeasurement, LayoutMeasurement, Snapshot, EVENT, LABEL,
+    EVENT, LABEL, LayoutMeasurement, Snapshot, placement::Placement, sizing::ItemMeasurement,
 };
 use crate::resident::preferences::ResidentPreferences;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 

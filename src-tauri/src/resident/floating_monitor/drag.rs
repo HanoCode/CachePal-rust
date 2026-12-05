@@ -32,7 +32,7 @@ fn begin(window: &tauri::WebviewWindow) -> tauri::Result<()> {
         UI::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON},
             WindowsAndMessaging::{
-                GetCursorPos, PostMessageW, SendMessageW, HTCAPTION, WM_LBUTTONUP, WM_NCLBUTTONDOWN,
+                GetCursorPos, HTCAPTION, PostMessageW, SendMessageW, WM_LBUTTONUP, WM_NCLBUTTONDOWN,
             },
         },
     };

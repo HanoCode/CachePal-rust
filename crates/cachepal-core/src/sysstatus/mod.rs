@@ -405,7 +405,10 @@ pub fn read_cpu_ticks() -> Option<CpuTicks> {
     use std::mem::MaybeUninit;
     unsafe extern "C" {
         fn mach_host_self() -> libc::mach_port_t;
-        fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> libc::kern_return_t;
+        fn mach_port_deallocate(
+            task: libc::mach_port_t,
+            name: libc::mach_port_t,
+        ) -> libc::kern_return_t;
         static mach_task_self_: libc::mach_port_t;
     }
     unsafe {
@@ -426,7 +429,9 @@ pub fn read_cpu_ticks() -> Option<CpuTicks> {
         let ticks = value.assume_init().cpu_ticks;
         let tick = |state: i32| u64::from(ticks[state as usize]);
         Some(CpuTicks {
-            busy: tick(libc::CPU_STATE_USER) + tick(libc::CPU_STATE_SYSTEM) + tick(libc::CPU_STATE_NICE),
+            busy: tick(libc::CPU_STATE_USER)
+                + tick(libc::CPU_STATE_SYSTEM)
+                + tick(libc::CPU_STATE_NICE),
             idle: tick(libc::CPU_STATE_IDLE),
         })
     }
@@ -635,9 +640,9 @@ fn live_machine() -> Option<MachineSample> {
         .lock()
         .ok()
         .and_then(|guard| {
-            guard.as_ref().and_then(|(at, value)| {
-                (at.elapsed() <= LIVE_MACHINE_TTL).then(|| value.clone())
-            })
+            guard
+                .as_ref()
+                .and_then(|(at, value)| (at.elapsed() <= LIVE_MACHINE_TTL).then(|| value.clone()))
         })
 }
 

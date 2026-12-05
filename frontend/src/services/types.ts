@@ -447,6 +447,8 @@ export interface AiAgentsList {
   agents: AiAgentScan[];
   scannedAt: string;
   totalBytes: number;
+  /** 后端扫描阶段：agents（仅安装状态）或 details（含缓存明细）。 */
+  stage?: string;
 }
 
 export interface McpServerDeclaration {

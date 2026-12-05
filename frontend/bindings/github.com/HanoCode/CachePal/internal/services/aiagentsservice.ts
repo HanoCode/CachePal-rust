@@ -23,10 +23,11 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * List 扫描注册表中的全部 agent，返回清单与条目。
+ * List 扫描 agent 清单。stage="agents" 只检测安装状态；
+ * stage="details"（默认）才测量缓存/会话等条目。
  */
-export function List(): $CancellablePromise<$models.AIAgentsListDTO> {
-    return $Call.ByID(897534787);
+export function List(stage?: string): $CancellablePromise<$models.AIAgentsListDTO> {
+    return $Call.ByID(897534787, stage ?? "");
 }
 
 /** MCPDeclarations 只读盘点 Claude Desktop 的 MCP 声明，不读取 env 值。 */

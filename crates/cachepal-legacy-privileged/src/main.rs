@@ -22,7 +22,8 @@ fn main() {
                             .downcast_ref::<std::io::Error>()
                             .is_some_and(|error| error.kind() == std::io::ErrorKind::InvalidData)
                         {
-                            cachepal_legacy_privileged::windows::deployment::VERIFICATION_EXIT_CODE as i32
+                            cachepal_legacy_privileged::windows::deployment::VERIFICATION_EXIT_CODE
+                                as i32
                         } else {
                             1
                         }

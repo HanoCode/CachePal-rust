@@ -106,8 +106,12 @@ impl Identity {
             .map_or(("none", 0), |failure| (failure.stage, failure.code));
         format!(
             "foreground=0x{:x} pid={} shell_pid={} class={} image={} shell_surface={:?} query_stage={stage} query_code={code}",
-            self.hwnd, self.process_id, self.shell_process_id,
-            text(&self.class), text(&self.image), self.surface,
+            self.hwnd,
+            self.process_id,
+            self.shell_process_id,
+            text(&self.class),
+            text(&self.image),
+            self.surface,
         )
     }
 }

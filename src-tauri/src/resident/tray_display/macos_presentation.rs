@@ -6,11 +6,7 @@ use serde::Serialize;
 pub const HEIGHT: u32 = 22;
 #[cfg(any(target_os = "macos", test))]
 pub fn gap(compact: bool) -> u32 {
-    if compact {
-        2
-    } else {
-        6
-    }
+    if compact { 2 } else { 6 }
 }
 
 pub struct RateLayout {
@@ -180,11 +176,7 @@ pub fn columns(entries: &[DisplayEntry], compact: bool) -> Vec<Column> {
                     // Whole-system readings may reach 3000 W; expand only when
                     // the rounded display actually requires a fourth digit.
                     if entry.digits.len() >= 4 {
-                        if compact {
-                            41
-                        } else {
-                            45
-                        }
+                        if compact { 41 } else { 45 }
                     } else if compact {
                         34
                     } else {

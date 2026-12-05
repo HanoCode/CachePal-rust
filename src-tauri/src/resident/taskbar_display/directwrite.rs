@@ -4,7 +4,6 @@ use super::{
     text_layout::{Alignment, Run, TextStyle},
 };
 use windows::{
-    core::{w, Interface, Result},
     Win32::{
         Foundation::RECT,
         Graphics::{
@@ -14,6 +13,7 @@ use windows::{
             Gdi::HDC,
         },
     },
+    core::{Interface, Result, w},
 };
 
 /// Owned by the taskbar's native thread. Reuse factories and the software target

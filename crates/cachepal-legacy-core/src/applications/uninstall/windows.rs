@@ -310,8 +310,12 @@ fn registration_fingerprint(
                 cachepal_legacy_platform::WindowsRegistryView::Registry64 => b"registry-64",
             });
             hasher.update(match command_kind {
-                cachepal_legacy_platform::WindowsRegisteredUninstallKind::Executable => b"executable",
-                cachepal_legacy_platform::WindowsRegisteredUninstallKind::BatchScript => b"batch-script",
+                cachepal_legacy_platform::WindowsRegisteredUninstallKind::Executable => {
+                    b"executable"
+                }
+                cachepal_legacy_platform::WindowsRegisteredUninstallKind::BatchScript => {
+                    b"batch-script"
+                }
                 cachepal_legacy_platform::WindowsRegisteredUninstallKind::Rundll32 => b"rundll32",
                 cachepal_legacy_platform::WindowsRegisteredUninstallKind::UserPowerShellScript => {
                     b"user-powershell-script"

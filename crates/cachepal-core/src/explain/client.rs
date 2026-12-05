@@ -86,11 +86,39 @@ fn parse_url(raw: &str) -> Option<(String, String, String)> {
         Some((u, h)) => (u, h),
         None => ("", authority),
     };
+    // 去掉端口再交给回环判定，否则 "localhost:11434" 会被当成公网地址。
+    let host = if let Some(inner) = hostport.strip_prefix('[') {
+        match inner.split_once(']') {
+            Some((ip, _)) => format!("[{ip}]"),
+            None => hostport.to_string(),
+        }
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
+                h.to_string()
+            }
+            _ => hostport.to_string(),
+        }
+    };
     Some((
         scheme.to_ascii_lowercase(),
-        hostport.to_string(),
+        host,
         userinfo.to_string(),
     ))
+}
+
+/// 拼接 completions 地址；Base URL 已含 /v1 时不再重复，与 Rig 侧口径一致。
+fn completion_url(endpoint: &str, provider: &str) -> String {
+    let base = endpoint.trim().trim_end_matches('/');
+    if provider == "openai-compatible" {
+        if base.ends_with("/v1") {
+            format!("{base}/chat/completions")
+        } else {
+            format!("{base}/v1/chat/completions")
+        }
+    } else {
+        format!("{base}/api/generate")
+    }
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -191,12 +219,7 @@ impl AiClient {
                 "options": options,
             })
         };
-        let mut url = self.endpoint.trim_end_matches('/').to_string();
-        if self.provider != "openai-compatible" {
-            url.push_str("/api/generate");
-        } else {
-            url.push_str("/v1/chat/completions");
-        }
+        let url = completion_url(&self.endpoint, &self.provider);
         if validate_endpoint(&self.endpoint).is_err() {
             return None;
         }
@@ -307,12 +330,7 @@ impl AiClient {
                 "options": options,
             })
         };
-        let mut url = self.endpoint.trim_end_matches('/').to_string();
-        url.push_str(if self.provider == "openai-compatible" {
-            "/v1/chat/completions"
-        } else {
-            "/api/generate"
-        });
+        let url = completion_url(&self.endpoint, &self.provider);
         if let Err(e) = validate_endpoint(&self.endpoint) {
             return (
                 Explanation::default(),
@@ -489,6 +507,46 @@ impl std::io::Read for BufReaderCompat {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         // reqwest blocking Response 实现了 Read。
         std::io::Read::read(&mut self.0, buf)
+    }
+}
+
+/// 设置页连通性探测：发一条极短流式请求，拿到首个响应字节即视为连通。
+/// 不走四段式解释、不等待流结束，避免慢模型把设置页拖到超时。
+pub fn probe_connection(client: &AiClient) -> StdResult<(), String> {
+    validate_endpoint(&client.endpoint)?;
+    if client.model.trim().is_empty() {
+        return Err("未配置模型".into());
+    }
+    let url = completion_url(&client.endpoint, &client.provider);
+    let http = client.http()?;
+    let payload = if client.provider == "openai-compatible" {
+        json!({
+            "model": client.model,
+            "stream": true,
+            "max_tokens": 64,
+            "messages": [{"role": "user", "content": "只回复：OK"}],
+        })
+    } else {
+        json!({"model": client.model, "prompt": "ping", "stream": true})
+    };
+    let mut req = http
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .json(&payload);
+    let key = client.api_key.trim();
+    if !key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {key}"));
+    }
+    let resp = req.send().map_err(|e| format!("无法连接 AI 服务: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("服务返回 {}", resp.status().as_u16()));
+    }
+    let mut reader = BufReaderCompat(resp);
+    let mut buf = [0u8; 4096];
+    match std::io::Read::read(&mut reader, &mut buf) {
+        Ok(0) => Err("服务返回空响应".into()),
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("读取响应失败: {e}")),
     }
 }
 
@@ -678,12 +736,7 @@ pub fn summary_text(
             "format": "json",
         })
     };
-    let mut url = client.endpoint.trim_end_matches('/').to_string();
-    url.push_str(if client.provider == "openai-compatible" {
-        "/v1/chat/completions"
-    } else {
-        "/api/generate"
-    });
+    let url = completion_url(&client.endpoint, &client.provider);
     if validate_endpoint(&client.endpoint).is_err() {
         return None;
     }
@@ -731,4 +784,51 @@ pub fn ask_text(client: &AiClient, system: &str, prompt: &str, json_mode: bool) 
         }
     };
     summary_text(client, prompt.to_string(), system, validate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{completion_url, validate_endpoint};
+
+    #[test]
+    fn loopback_endpoints_with_port_allow_http() {
+        for raw in [
+            "http://localhost:20128/v1",
+            "http://127.0.0.1:11434",
+            "http://[::1]:11434/v1",
+            "http://localhost:11434/",
+        ] {
+            assert!(validate_endpoint(raw).is_ok(), "应放行回环地址: {raw}");
+        }
+    }
+
+    #[test]
+    fn public_http_still_rejected() {
+        for raw in ["http://api.example.com/v1", "http://192.168.1.10:8080/v1"] {
+            let err = validate_endpoint(raw).unwrap_err();
+            assert!(err.contains("HTTPS"), "应拒绝公网 http: {raw}");
+        }
+        assert!(validate_endpoint("https://api.example.com/v1").is_ok());
+        assert!(validate_endpoint("http://user:pw@localhost:11434").is_err());
+    }
+
+    #[test]
+    fn completion_url_does_not_duplicate_v1() {
+        assert_eq!(
+            completion_url("http://localhost:20128/v1", "openai-compatible"),
+            "http://localhost:20128/v1/chat/completions"
+        );
+        assert_eq!(
+            completion_url("http://localhost:20128/v1/", "openai-compatible"),
+            "http://localhost:20128/v1/chat/completions"
+        );
+        assert_eq!(
+            completion_url("http://localhost:20128", "openai-compatible"),
+            "http://localhost:20128/v1/chat/completions"
+        );
+        assert_eq!(
+            completion_url("http://127.0.0.1:11434", "ollama"),
+            "http://127.0.0.1:11434/api/generate"
+        );
+    }
 }

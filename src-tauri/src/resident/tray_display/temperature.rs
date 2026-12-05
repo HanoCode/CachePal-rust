@@ -130,9 +130,12 @@ pub(super) fn disk_temperature_entry(
 ) -> DisplayEntry {
     use cachepal_legacy_platform::system_resources::disk_temperature::DISK_TEMPERATURE_FRESHNESS_MS;
     let reading = &values.disk_temperature;
-    let selected =
-        cachepal_legacy_core::system_resources::disk::temperature_volume(&values.volumes, manual, device)
-            .map(|volume| volume.id.as_str());
+    let selected = cachepal_legacy_core::system_resources::disk::temperature_volume(
+        &values.volumes,
+        manual,
+        device,
+    )
+    .map(|volume| volume.id.as_str());
     let value = reading.value.as_ref().filter(|value| {
         reading.status == MetricStatus::Ready
             && selected == Some(value.volume_id.as_str())

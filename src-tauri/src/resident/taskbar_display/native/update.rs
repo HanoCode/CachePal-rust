@@ -1,27 +1,26 @@
 //! Reconcile sampled geometry, live shell visibility and reversible layout leases.
 use super::super::{
-    hosting,
+    DisplayStatus, hosting,
     layout::{self, Bounds},
     peers,
     position::{self, Environment},
     presentation, reservation,
     surface::Surface,
     visibility::{self, Visibility},
-    DisplayStatus,
 };
 use super::{
-    foreground::{FullscreenCandidate, Identity, ShellSurface},
     Window,
+    foreground::{FullscreenCandidate, Identity, ShellSurface},
 };
 use crate::resident::tray_display::windows_bitmap;
 use std::{ptr, sync::atomic::Ordering, time::Duration};
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
+    core::w,
 };
 
 impl Window {
@@ -177,7 +176,10 @@ impl Window {
             if let Some(candidate) = &candidate {
                 log::info!(
                     "resident_taskbar_fullscreen_candidate {} window={:?} monitor={:?} style={style:#x} maximized={maximized} dpi={} fullscreen_hide={covered}",
-                    self.foreground.diagnostic(), candidate.window, candidate.monitor, geometry.dpi,
+                    self.foreground.diagnostic(),
+                    candidate.window,
+                    candidate.monitor,
+                    geometry.dpi,
                 );
             }
             self.fullscreen_candidate = candidate;
@@ -418,7 +420,10 @@ impl Window {
             || (self.parent != shell && !hosting::region_contains(self.parent, bounds))
         {
             if self.visibility != Some(Visibility::UnsupportedLayout) {
-                log::info!("resident_taskbar_clipped bounds={bounds:?} bar={:?} host={parent_bounds:?} visible_host={visible_host:?} outcome=hidden", geometry.bar);
+                log::info!(
+                    "resident_taskbar_clipped bounds={bounds:?} bar={:?} host={parent_bounds:?} visible_host={visible_host:?} outcome=hidden",
+                    geometry.bar
+                );
             }
             self.hide(hwnd, Visibility::UnsupportedLayout);
             self.service.publish(DisplayStatus::UnsupportedLayout);
@@ -496,7 +501,11 @@ impl Window {
                 ) != 0;
             if !positioned {
                 if !self.position_failed {
-                    log::warn!("resident_taskbar_position_failed mode=child converted={converted} code={} parent={:?} bounds={bounds:?}", GetLastError(), self.parent);
+                    log::warn!(
+                        "resident_taskbar_position_failed mode=child converted={converted} code={} parent={:?} bounds={bounds:?}",
+                        GetLastError(),
+                        self.parent
+                    );
                 }
                 self.position_failed = true;
                 self.hide(hwnd, Visibility::PositionFailed);
@@ -507,14 +516,14 @@ impl Window {
                 let mut actual = RECT::default();
                 if GetWindowRect(hwnd, &mut actual) != 0 {
                     log::info!(
-                    "resident_taskbar_positioned requested={bounds:?} actual=({},{},{},{}) parent={:?} dpi={}",
-                    actual.left,
-                    actual.top,
-                    actual.right,
-                    actual.bottom,
-                    self.parent,
-                    GetDpiForWindow(hwnd)
-                );
+                        "resident_taskbar_positioned requested={bounds:?} actual=({},{},{},{}) parent={:?} dpi={}",
+                        actual.left,
+                        actual.top,
+                        actual.right,
+                        actual.bottom,
+                        self.parent,
+                        GetDpiForWindow(hwnd)
+                    );
                 } else {
                     log::warn!(
                         "resident_taskbar_position_inspection_failed code={} parent={:?}",

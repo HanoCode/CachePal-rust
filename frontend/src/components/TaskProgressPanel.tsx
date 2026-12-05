@@ -110,12 +110,12 @@ function formatDuration(sec: number): string {
 }
 
 /**
- * 扫描进度区：大号百分比逐位跳动，并显示已用时间。
- * 剩余时间估算不准（规则耗时不均），只保留已用耗时。
+ * 已用耗时。独立成叶子组件并自持 1 秒计时器：
+ * 计时状态若放在父组件（ScanMeter），每秒会让整个进度区连同
+ * RollingNumber 与进度条一起重渲染，而它们只依赖 progress。
  */
-function ScanMeter({ progress, startedAt }: { progress: ScanProgress; startedAt: number | null }) {
+function ElapsedTime({ startedAt, complete }: { startedAt: number | null; complete: boolean }) {
   const [now, setNow] = useState(() => Date.now());
-  const complete = progress.total > 0 && progress.done >= progress.total;
   useEffect(() => {
     if (!startedAt || complete) return;
     setNow(Date.now());
@@ -123,10 +123,24 @@ function ScanMeter({ progress, startedAt }: { progress: ScanProgress; startedAt:
     return () => clearInterval(timer);
   }, [startedAt, complete]);
 
+  const elapsed = startedAt ? Math.max(0, (now - startedAt) / 1000) : 0;
+  return (
+    <div>
+      {t("已用")} {formatDuration(elapsed)}
+    </div>
+  );
+}
+
+/**
+ * 扫描进度区：大号百分比逐位跳动，并显示已用时间。
+ * 剩余时间估算不准（规则耗时不均），只保留已用耗时。
+ */
+function ScanMeter({ progress, startedAt }: { progress: ScanProgress; startedAt: number | null }) {
+  const complete = progress.total > 0 && progress.done >= progress.total;
+
   const { done, total } = progress;
   const known = total > 0;
   const pct = known ? Math.min(100, Math.round((done / total) * 100)) : 0;
-  const elapsed = startedAt ? Math.max(0, (now - startedAt) / 1000) : 0;
 
   return (
     <div className="rounded-xl border border-border bg-surface-2/50 p-4">
@@ -138,7 +152,7 @@ function ScanMeter({ progress, startedAt }: { progress: ScanProgress; startedAt:
           {known && <span className="text-md font-medium text-accent">%</span>}
         </div>
         <div className="tabular text-right text-xs text-text-muted">
-          <div>{t("已用")} {formatDuration(elapsed)}</div>
+          <ElapsedTime startedAt={startedAt} complete={complete} />
         </div>
       </div>
       {known ? (
@@ -175,7 +189,7 @@ export function ScanProgressPanel() {
     <div className="card p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-md font-medium">
-          <BrandMark variant="sweep" size={24} />
+          <BrandMark variant="sweep" size={40} />
           {t("正在分析可清理内容")}
           <span className="flex text-accent" aria-hidden="true">
             <span className="loading-dot">.</span>

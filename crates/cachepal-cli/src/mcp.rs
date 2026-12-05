@@ -12,11 +12,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use cachepal_core::clean::{self, CleanOptions, Method};
+use cachepal_core::mcp_grant;
 use cachepal_core::rule::{self, Registry, Risk};
 use cachepal_core::safety::Policy;
 use cachepal_core::scan::{self, CancelToken, ScanOptions};
 use cachepal_core::trash::SystemTrash;
-use cachepal_core::mcp_grant;
 
 /// 服务端最高支持的 MCP 版本；客户端请求较旧版本时按请求回显。
 const PROTOCOL_VERSION: &str = "2025-06-18";

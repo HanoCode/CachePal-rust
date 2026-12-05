@@ -4,6 +4,31 @@
 
 本文档定义了 CachePal-Rust 项目中 AI agents 的协作模式和职责划分，确保多智能体系统能够高效、一致地工作。
 
+> **⚠️ 动手前必读：先确认代码属于「在役」还是「待迁移参考层」。**
+>
+> 仓库里并存两套实现，改错地方等于白干：
+>
+> | 位置 | 状态 |
+> |---|---|
+> | `crates/cachepal-core`、`crates/cachepal-services`、`src-tauri` | ✅ **在役**，生产路径执行 |
+> | `crates/cachepal-legacy-core`（除 `system_resources` / `shared` / `http_client` / `filesystem::metadata` / `applications` 进程控制子模块） | ⚠️ **待迁移参考层**，默认不编译，零引用 |
+> | `crates/cachepal-legacy-platform`（除 `system_resources` / `diagnostics` / 进程控制） | ⚠️ **待迁移参考层**，无 feature gate，仍编译但基本零引用 |
+>
+> **判断依据以依赖图和 feature gate 为准，不要以文档描述为准。** 快速自查：
+>
+> ```bash
+> # 这个符号在生产路径被调用吗？
+> grep -rn "cachepal_legacy_core::" src-tauri/src crates/cachepal-services/src --include=*.rs
+> # 默认构建会编译它吗？
+> grep -rn "cfg(feature = \"migration-reference\")" crates/cachepal-legacy-core/src/lib.rs
+> ```
+>
+> **常见误区**：legacy 层的 `storage/`（重复文件哈希缓存、增量索引、设备感知并行调度）、
+> `cleanup/`（7 级 Risk 模型、TOCTOU 校验、Undo）实现精良，但**都不在生产路径运行**。
+> 优化它们对用户感知零影响；反之，`cachepal-core` 的实现较简单，却是真正的性能瓶颈所在。
+>
+> 详见 `ARCHITECTURE.md` 的「在役实现与待迁移参考层」章节。
+
 ## Agent 分层架构
 
 ### 1. 架构师 Agent
@@ -26,9 +51,11 @@
 - 维护 TOCTOU 校验和 Undo 机制
 
 **上下文**:
-- 专注于 `crates/cachepal-core/` 模块
+- 专注于 `crates/cachepal-core/` 模块（**在役**）
 - 参考 Go 的 `internal/core/` 实现
 - 理解 CachePal 的核心清理语义
+- ⚠️ legacy 层的 `cachepal-legacy-core/src/cleanup/` 也有完整的 Risk / TOCTOU / Undo
+  实现，但**不在生产路径运行**。移植语义时以 legacy 为参照，改代码要落在 core。
 
 ### 3. 平台专家 Agent
 **职责**: 跨平台适配
@@ -38,9 +65,11 @@
 - 集成 Tauri 插件体系
 
 **上下文**:
-- 专注于 `src-tauri/` 和平台特定模块
+- 专注于 `src-tauri/` 和平台特定模块（**在役**）
 - 理解各操作系统的特性和限制
 - 掌握 Tauri v2 的最佳实践
+- ⚠️ `cachepal-legacy-platform` 约 10 万行平台代码**无 feature gate、仍参与编译**，
+  但除 `system_resources` / `diagnostics` / 进程控制外基本零引用。改动前先确认是否在役。
 
 ### 4. UI 集成 Agent
 **职责**: 前后端集成

@@ -2114,7 +2114,8 @@ fn certify_fully_sparse_group(
 }
 
 fn fully_sparse_group_hash(logical_bytes: u64) -> blake3::Hash {
-    let mut hasher = blake3::Hasher::new_derive_key("cachepal-legacy.duplicates.fully-sparse-group.v1");
+    let mut hasher =
+        blake3::Hasher::new_derive_key("cachepal-legacy.duplicates.fully-sparse-group.v1");
     hasher.update(&logical_bytes.to_le_bytes());
     hasher.finalize()
 }

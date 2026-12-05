@@ -293,28 +293,26 @@ impl AiContext {
                 application_path,
                 components,
                 ..
-            } => {
-                [publisher, version, application_path]
-                    .into_iter()
-                    .flatten()
-                    .any(|value| value.len() > 32768)
-                    || components.len() > 54
-                    || installation_sources.len() > 12
-                    || identity.as_ref().is_some_and(|identity| {
-                        let platform_matches = matches!(
-                            (platform, identity),
-                            (
-                                ApplicationUninstallPlatform::MacosBundle,
-                                cachepal_legacy_platform::ApplicationIdentityMetadata::Macos { .. }
-                            ) | (
-                                ApplicationUninstallPlatform::WindowsRegistry,
-                                cachepal_legacy_platform::ApplicationIdentityMetadata::Windows { .. }
-                            )
-                        );
-                        !platform_matches
-                            || serde_json::to_vec(identity).map_or(true, |json| json.len() > 8192)
-                    })
-            }
+            } => [publisher, version, application_path]
+                .into_iter()
+                .flatten()
+                .any(|value| value.len() > 32768)
+                || components.len() > 54
+                || installation_sources.len() > 12
+                || identity.as_ref().is_some_and(|identity| {
+                    let platform_matches = matches!(
+                        (platform, identity),
+                        (
+                            ApplicationUninstallPlatform::MacosBundle,
+                            cachepal_legacy_platform::ApplicationIdentityMetadata::Macos { .. }
+                        ) | (
+                            ApplicationUninstallPlatform::WindowsRegistry,
+                            cachepal_legacy_platform::ApplicationIdentityMetadata::Windows { .. }
+                        )
+                    );
+                    !platform_matches
+                        || serde_json::to_vec(identity).map_or(true, |json| json.len() > 8192)
+                }),
             AiSubject::LargeFiles { file } => !file.valid(),
             AiSubject::DuplicateFiles {
                 target,

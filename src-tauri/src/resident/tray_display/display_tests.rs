@@ -34,15 +34,17 @@ fn disk_temperature_formats_fresh_samples_without_usage_or_history() {
     let labels = super::super::labels::Labels::for_locale("en-US");
     let mut readings = ResourceReadings {
         observed_at_ms: 1000,
-        volumes: vec![cachepal_legacy_platform::system_resources::disk::ResourceVolume {
-            devices: Vec::new(),
-            mount_points: Vec::new(),
-            file_system: None,
-            id: "disk".into(),
-            name: "System".into(),
-            system: true,
-            mount_point: String::new(),
-        }]
+        volumes: vec![
+            cachepal_legacy_platform::system_resources::disk::ResourceVolume {
+                devices: Vec::new(),
+                mount_points: Vec::new(),
+                file_system: None,
+                id: "disk".into(),
+                name: "System".into(),
+                system: true,
+                mount_point: String::new(),
+            },
+        ]
         .into(),
         disk_temperature: MetricReading::ready(
             DiskTemperature {
@@ -313,9 +315,11 @@ fn gpu_temperature_preserves_celsius_and_rounded_color_value() {
     let pending = gpu_temperature_entry(&readings, &labels, Some("different-device"));
     assert_eq!(pending.digits, "—");
     assert!(pending.color_value.is_none());
-    assert!(pending
-        .tooltip
-        .contains(labels.status(MetricStatus::Loading)));
+    assert!(
+        pending
+            .tooltip
+            .contains(labels.status(MetricStatus::Loading))
+    );
     let entry = gpu_temperature_entry(&readings, &labels, None);
     assert_eq!(entry.text, "GPU 49°C");
     assert_eq!(entry.color_value, Some(49));
@@ -432,18 +436,22 @@ fn temperature_selection_preserves_windows_consent_and_independence_from_cpu() {
         );
         assert_eq!(display.len(), 1);
         assert_eq!(display[0].id.metric(), Some(MetricId::Cpu));
-        assert!(display[0]
-            .tooltip
-            .starts_with(super::super::labels::Labels::for_locale("zh-CN").temperature("label")));
+        assert!(
+            display[0].tooltip.starts_with(
+                super::super::labels::Labels::for_locale("zh-CN").temperature("label")
+            )
+        );
     } else {
         assert_eq!(ids, [DisplayId::App]);
-        assert!(entries(
-            &prefs,
-            &ResourceReadings::default(),
-            &super::super::labels::Labels::for_locale("en-US"),
-            1024.0
-        )
-        .is_empty());
+        assert!(
+            entries(
+                &prefs,
+                &ResourceReadings::default(),
+                &super::super::labels::Labels::for_locale("en-US"),
+                1024.0
+            )
+            .is_empty()
+        );
     }
 }
 
@@ -836,9 +844,11 @@ fn all_gpu_displays_keep_device_identity_values_and_unavailable_temperatures_sep
     let entries = entries(&preferences, &values, &labels, 1000.0);
     if !DisplayMetricId::Gpu.supported_on_platform() {
         assert_eq!(entries.len(), 2);
-        assert!(entries
-            .iter()
-            .all(|entry| entry.digits == "—" && entry.gpu_device.is_none()));
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry.digits == "—" && entry.gpu_device.is_none())
+        );
         return;
     }
     assert_eq!(
@@ -953,9 +963,11 @@ fn unsupported_platform_choices_remain_visible_without_an_icon_fallback() {
         let visible = entries(&preferences, &ResourceReadings::default(), &labels, 1000.0);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].digits, "—");
-        assert!(visible[0]
-            .tooltip
-            .ends_with("Not supported on this platform"));
+        assert!(
+            visible[0]
+                .tooltip
+                .ends_with("Not supported on this platform")
+        );
         assert!(desired(&preferences).contains(&visible[0].id));
     }
 }

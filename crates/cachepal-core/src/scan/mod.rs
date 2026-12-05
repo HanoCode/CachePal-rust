@@ -9,8 +9,8 @@ use crate::safety::{Policy, Verdict};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,25 +139,28 @@ pub fn list_children(policy: &Policy, root: &Path, offset: usize, limit: usize) 
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let item_count = if meta.is_dir() {
+        let (dir_bytes, item_count) = if meta.is_dir() {
             let progress = ScanProgressState::new(0, None);
+            // list_children 是单次按需查询，不参与批量扫描的 IO 预算竞争，
+            // 给一个保守的目录并行度即可。
             measure_path(
                 &path,
                 policy,
-                &Mutex::new(SeenFiles::default()),
+                &SeenFiles::default(),
                 &CancelToken::default(),
                 &progress,
+                2,
             )
-            .map(|(_, count, _)| count)
-            .unwrap_or(0)
+            .map(|(bytes, count, _)| (bytes, count))
+            .unwrap_or((0, 0))
         } else {
-            1
+            (meta.len() as i64, 1)
         };
         children.push(Child {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: path.to_string_lossy().into_owned(),
             is_dir: meta.is_dir(),
-            size_bytes: if meta.is_dir() { 0 } else { meta.len() as i64 },
+            size_bytes: dir_bytes,
             item_count,
             modified: meta
                 .modified()
@@ -308,7 +311,9 @@ impl<'a> ScanProgressState<'a> {
     }
 
     fn report(&self, current: &str, force: bool) {
-        let Some(callback) = self.callback else { return };
+        let Some(callback) = self.callback else {
+            return;
+        };
         let now_ms = self.started.elapsed().as_millis() as u64;
         let last = self.last_emit_ms.load(Ordering::Relaxed);
         if !force && now_ms.saturating_sub(last) < PROGRESS_INTERVAL_MS as u64 {
@@ -334,8 +339,67 @@ impl<'a> ScanProgressState<'a> {
 
 /// 测量一个路径的递归体积；返回 (bytes, count)。
 /// 受安全闸门约束：受保护路径、symlink、deny glob 都跳过。
-#[derive(Default)]
-struct SeenFiles(std::collections::HashSet<(u64, u64)>);
+///
+/// 硬链接去重集合。按 (dev, ino) 的哈希分片成多把锁：目录级并行时多个 worker
+/// 会同时插入，全局单锁会成为明确的竞争点（每文件一次加锁）。
+///
+/// 刻意不用「worker 本地集合 + 收尾合并」——那会破坏去重语义：同一个 inode
+/// 出现在两个 worker 的子树里时，两边都已把字节数计入 local_bytes，
+/// 事后合并无法撤销重复计数。分片锁保持语义逐字节不变，只降低竞争。
+const SEEN_SHARDS: usize = 16;
+
+struct SeenFiles {
+    shards: [Mutex<std::collections::HashSet<(u64, u64)>>; SEEN_SHARDS],
+}
+
+impl Default for SeenFiles {
+    fn default() -> Self {
+        Self {
+            shards: std::array::from_fn(|_| Mutex::new(std::collections::HashSet::new())),
+        }
+    }
+}
+
+impl SeenFiles {
+    /// 首次见到返回 true；已见过（硬链接的另一路径）返回 false。
+    fn insert(&self, key: (u64, u64)) -> bool {
+        // ino 分布通常比 dev 均匀，混入 dev 避免同 ino 跨设备聚集到同一分片。
+        let hash = (key.0 ^ key.1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let shard = (hash >> 60) as usize % SEEN_SHARDS;
+        self.shards[shard]
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key)
+    }
+}
+
+/// IO 线程预算：规则级与目录级并行共享同一个总额。
+///
+/// 两层各自 `clamp(1, 4)` 会相乘成 16 线程（8 核机器），而磁盘元数据扫描是
+/// IO 密集型——线程数超过设备队列深度后只增加上下文切换与锁竞争。
+/// 因此先定总预算，再按「规则数 × 目录 worker ≤ 预算」拆分。
+#[derive(Debug, Clone, Copy)]
+struct IoBudget {
+    rule_workers: usize,
+    dir_workers: usize,
+}
+
+impl IoBudget {
+    fn compute(rule_count: usize) -> Self {
+        let total = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .clamp(1, 8);
+        // 规则级最多 4 条并发：再多也只是让多个规则同时压同一块磁盘。
+        let rule_workers = rule_count.clamp(1, 4).min(total);
+        // 剩余预算均分给每条规则内部的目录遍历，至少 1（否则单条大规则退化成串行）。
+        let dir_workers = (total / rule_workers).max(1);
+        Self {
+            rule_workers,
+            dir_workers,
+        }
+    }
+}
 
 fn file_key(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
@@ -353,15 +417,13 @@ fn file_key(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
 fn measure_path(
     path: &Path,
     policy: &Policy,
-    seen: &Mutex<SeenFiles>,
+    seen: &SeenFiles,
     cancel: &CancelToken,
     state: &ScanProgressState<'_>,
+    dir_workers: usize,
 ) -> Result<(i64, i64, Vec<PathSize>), ScanReason> {
     if cancel.is_cancelled() {
         return Err(ScanReason::Cancelled);
-    }
-    if policy.check(path).is_err() {
-        return Err(ScanReason::Excluded);
     }
     let meta = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
@@ -370,7 +432,14 @@ fn measure_path(
         }
         Err(_) => return Err(ScanReason::ReadErrors),
     };
+    // 先取 metadata 再过策略：file_type 已知，省掉 check() 内部的额外 lstat。
     if meta.file_type().is_symlink() {
+        return Err(ScanReason::Excluded);
+    }
+    if policy
+        .check_with_file_type(path, meta.file_type().is_symlink())
+        .is_err()
+    {
         return Err(ScanReason::Excluded);
     }
     if meta.is_file() {
@@ -380,11 +449,7 @@ fn measure_path(
             return Err(ScanReason::Excluded);
         }
         if let Some(key) = file_key(&meta)
-            && !seen
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .0
-                .insert(key)
+            && !seen.insert(key)
         {
             return Ok((0, 0, vec![]));
         }
@@ -409,89 +474,104 @@ fn measure_path(
         failure: None,
     });
     let queue = Mutex::new(VecDeque::from([path.to_path_buf()]));
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(2)
-        .clamp(1, 4);
+    // 目录级 worker 数由全局 IO 预算给定，不再独立 clamp(1,4) 造成嵌套过度并行。
+    let workers = dir_workers.max(1);
 
     // 目录级有界 worker：单个大规则不再是单线程 walkdir。
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                if cancel.is_cancelled() {
-                    if let Ok(mut t) = totals.lock()
-                        && t.failure.is_none()
-                    {
-                        t.failure = Some(ScanReason::Cancelled);
-                    }
-                    break;
-                }
-                let Some(dir) = queue.lock().ok().and_then(|mut q| q.pop_front()) else {
-                    break;
-                };
-                let mut local_bytes = 0i64;
-                let mut local_count = 0i64;
-                let mut child_dirs = Vec::new();
-                let walker = walkdir::WalkDir::new(&dir)
-                    .follow_links(false)
-                    .min_depth(1)
-                    .max_depth(1)
-                    .into_iter()
-                    // 每一级都过安全闸门；受保护子目录整枝剪掉。
-                    .filter_entry(|e| policy.check(e.path()).is_ok());
-                for entry in walker {
-                    let entry = match entry {
-                        Ok(e) => e,
-                        Err(e) => {
-                            let reason = if e
-                                .io_error()
-                                .map(|x| x.kind() == std::io::ErrorKind::PermissionDenied)
-                                .unwrap_or(false)
-                            {
-                                ScanReason::PermissionDenied
-                            } else {
-                                ScanReason::ReadErrors
-                            };
-                            if let Ok(mut t) = totals.lock()
-                                && t.failure.is_none()
-                            {
-                                t.failure = Some(reason);
-                            }
-                            break;
+            scope.spawn(|| {
+                loop {
+                    if cancel.is_cancelled() {
+                        if let Ok(mut t) = totals.lock()
+                            && t.failure.is_none()
+                        {
+                            t.failure = Some(ScanReason::Cancelled);
                         }
-                    };
-                    let p = entry.path();
-                    if p.is_symlink() {
-                        continue;
+                        break;
                     }
-                    let meta = match entry.metadata() {
-                        Ok(m) => m,
-                        Err(_) => continue,
+                    let Some(dir) = queue.lock().ok().and_then(|mut q| q.pop_front()) else {
+                        break;
                     };
-                    if meta.is_file() {
-                        let (verdict, _) = policy.judge(p, meta.modified().ok());
-                        let fresh = file_key(&meta).is_none_or(|key| {
-                            seen.lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .0
-                                .insert(key)
+                    let mut local_bytes = 0i64;
+                    let mut local_count = 0i64;
+                    let mut child_dirs = Vec::new();
+                    let walker = walkdir::WalkDir::new(&dir)
+                        .follow_links(false)
+                        .min_depth(1)
+                        .max_depth(1)
+                        .into_iter()
+                        // 每一级都过安全闸门；受保护子目录整枝剪掉。
+                        //
+                        // `e.file_type()` 来自 readdir 的 d_type，无需额外 syscall；
+                        // 用它替代 `policy.check()` 内部的 `symlink_metadata`，
+                        // 百万级 entry 的扫描因此少掉百万次 lstat。
+                        .filter_entry(|e| {
+                            policy
+                                .check_with_file_type(e.path(), e.file_type().is_symlink())
+                                .is_ok()
                         });
+                    for entry in walker {
+                        let entry = match entry {
+                            Ok(e) => e,
+                            Err(e) => {
+                                let reason = if e
+                                    .io_error()
+                                    .map(|x| x.kind() == std::io::ErrorKind::PermissionDenied)
+                                    .unwrap_or(false)
+                                {
+                                    ScanReason::PermissionDenied
+                                } else {
+                                    ScanReason::ReadErrors
+                                };
+                                if let Ok(mut t) = totals.lock()
+                                    && t.failure.is_none()
+                                {
+                                    t.failure = Some(reason);
+                                }
+                                break;
+                            }
+                        };
+                        let p = entry.path();
+                        // 用遍历器已缓存的 file_type，避免 `Path::is_symlink()` 的 lstat。
+                        if entry.file_type().is_symlink() {
+                            continue;
+                        }
+                        // 只对文件做 stat：目录只需要「它是目录」这个事实，
+                        // 而 `file_type()` 已经从 readdir 的 d_type 拿到了。
+                        // `DirEntry::metadata()` 在 follow_links(false) 下是一次
+                        // 真实的 `symlink_metadata`，对目录而言是纯浪费。
+                        if entry.file_type().is_dir() {
+                            if p != path {
+                                local_count += 1;
+                                child_dirs.push(p.to_path_buf());
+                            }
+                            state.report(&p.to_string_lossy(), false);
+                            continue;
+                        }
+                        if !entry.file_type().is_file() {
+                            // socket / fifo / device 等：不可清理，跳过。
+                            continue;
+                        }
+                        let meta = match entry.metadata() {
+                            Ok(m) => m,
+                            Err(_) => continue,
+                        };
+                        let (verdict, _) = policy.judge(p, meta.modified().ok());
+                        let fresh = file_key(&meta).is_none_or(|key| seen.insert(key));
                         if verdict != Verdict::Denied && fresh {
                             local_bytes += meta.len() as i64;
                             local_count += 1;
                         }
-                    } else if meta.is_dir() && p != path {
-                        local_count += 1;
-                        child_dirs.push(p.to_path_buf());
+                        state.report(&p.to_string_lossy(), false);
                     }
-                    state.report(&p.to_string_lossy(), false);
-                }
-                if let Ok(mut t) = totals.lock() {
-                    t.bytes += local_bytes;
-                    t.count += local_count;
-                }
-                if let Ok(mut q) = queue.lock() {
-                    q.extend(child_dirs);
+                    if let Ok(mut t) = totals.lock() {
+                        t.bytes += local_bytes;
+                        t.count += local_count;
+                    }
+                    if let Ok(mut q) = queue.lock() {
+                        q.extend(child_dirs);
+                    }
                 }
             });
         }
@@ -706,6 +786,7 @@ fn scan_one_rule(
     options: &ScanOptions,
     cancel: &CancelToken,
     state: &ScanProgressState<'_>,
+    dir_workers: usize,
 ) -> RuleOutcome {
     let mut outcome = RuleOutcome {
         size_bytes: 0,
@@ -740,7 +821,7 @@ fn scan_one_rule(
         return outcome;
     }
 
-    let seen_files = Mutex::new(SeenFiles::default());
+    let seen_files = SeenFiles::default();
     let min_age = if rule.min_age_days > 0 {
         rule.min_age_days
     } else {
@@ -750,7 +831,7 @@ fn scan_one_rule(
         if cancel.is_cancelled() {
             return outcome;
         }
-        match measure_path(p, policy, &seen_files, cancel, state) {
+        match measure_path(p, policy, &seen_files, cancel, state, dir_workers) {
             Ok((bytes, count, ps)) => {
                 if bytes < options.min_mb.saturating_mul(1024 * 1024) {
                     continue;
@@ -766,8 +847,20 @@ fn scan_one_rule(
                                 return outcome;
                             }
                             let child = entry.path();
+                            // read_dir 已给出 file_type：用它过策略，省掉 check() 的 lstat。
+                            let Ok(file_type) = entry.file_type() else {
+                                continue;
+                            };
+                            if policy
+                                .check_with_file_type(&child, file_type.is_symlink())
+                                .is_err()
+                            {
+                                continue;
+                            }
+                            // 只有需要 recency 判定时才 stat，且用 symlink_metadata
+                            // 避免跟随符号链接读到目标的时间戳。
                             let recent = min_age > 0
-                                && std::fs::metadata(&child)
+                                && std::fs::symlink_metadata(&child)
                                     .ok()
                                     .and_then(|m| m.modified().ok())
                                     .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -776,7 +869,7 @@ fn scan_one_rule(
                                             min_age.max(0) as u64 * 86400,
                                         )
                                     });
-                            if policy.check(&child).is_ok() && !recent {
+                            if !recent {
                                 outcome
                                     .execute_paths
                                     .push(child.to_string_lossy().into_owned());
@@ -786,9 +879,7 @@ fn scan_one_rule(
                 } else {
                     outcome.execute_paths.push(p.to_string_lossy().into_owned());
                 }
-                if outcome.execute_paths.is_empty()
-                    && rule.effective_mode() == PathMode::Contents
-                {
+                if outcome.execute_paths.is_empty() && rule.effective_mode() == PathMode::Contents {
                     outcome.execute_paths.push(p.to_string_lossy().into_owned());
                 }
                 // recency guard：24h 内修改的项不默认勾选。
@@ -884,11 +975,12 @@ pub fn scan(
     }
 
     // 规则之间互不依赖，按有界 worker 并行测量；每条规则仍由原索引归位，
-    // 保持结果排序和 skipped 证据稳定。worker 数上限避免机械盘被随机 IO 打爆。
-    let worker_count = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1)
-        .clamp(1, 4);
+    // 保持结果排序和 skipped 证据稳定。
+    //
+    // 规则级与目录级并行共享同一个 IO 预算（见 IoBudget），避免两层各自
+    // clamp(1,4) 相乘成 16 线程去争抢磁盘队列。
+    let budget = IoBudget::compute(merged.rules.len());
+    let worker_count = budget.rule_workers;
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<RuleOutcome>>> =
         Mutex::new((0..merged.rules.len()).map(|_| None).collect());
@@ -896,23 +988,33 @@ pub fn scan(
 
     std::thread::scope(|scope| {
         for _ in 0..worker_count {
-            scope.spawn(|| loop {
-                if cancel.is_cancelled() {
-                    stopped.store(true, Ordering::Relaxed);
-                    break;
+            scope.spawn(|| {
+                loop {
+                    if cancel.is_cancelled() {
+                        stopped.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= merged.rules.len() {
+                        break;
+                    }
+                    let rule = &merged.rules[index];
+                    let outcome = scan_one_rule(
+                        rule,
+                        home,
+                        policy,
+                        options,
+                        cancel,
+                        &state,
+                        budget.dir_workers,
+                    );
+                    if let Ok(mut slots) = results.lock() {
+                        slots[index] = Some(outcome);
+                    }
+                    let completed = state.done.fetch_add(1, Ordering::Relaxed) + 1;
+                    state.done.store(completed.min(total), Ordering::Relaxed);
+                    state.report(&rule.name, true);
                 }
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= merged.rules.len() {
-                    break;
-                }
-                let rule = &merged.rules[index];
-                let outcome = scan_one_rule(rule, home, policy, options, cancel, &state);
-                if let Ok(mut slots) = results.lock() {
-                    slots[index] = Some(outcome);
-                }
-                let completed = state.done.fetch_add(1, Ordering::Relaxed) + 1;
-                state.done.store(completed.min(total), Ordering::Relaxed);
-                state.report(&rule.name, true);
             });
         }
     });
@@ -960,6 +1062,26 @@ mod tests {
         assert!(!token.is_cancelled());
         token.cancel();
         assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn list_children_reports_directory_size() {
+        let root =
+            std::env::temp_dir().join(format!("cachepal-children-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/a.bin"), vec![0u8; 4096]).unwrap();
+        let policy = crate::safety::Policy::new(
+            &dirs::home_dir().unwrap_or_else(|| PathBuf::from("~")),
+            &Registry::default(),
+            false,
+        );
+        let children = list_children(&policy, &root, 0, 10);
+        assert_eq!(children.len(), 1);
+        assert!(children[0].is_dir);
+        assert_eq!(children[0].size_bytes, 4096);
+        assert_eq!(children[0].item_count, 1);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1114,6 +1236,79 @@ mod tests {
             .unwrap()
         };
         assert!(candidate.execution_paths().is_empty());
+    }
+
+    #[test]
+    fn seen_files_dedups_across_shards() {
+        // 分片锁不能改变去重语义：同一 (dev, ino) 第二次插入必须返回 false，
+        // 无论它落在哪个分片。
+        let seen = SeenFiles::default();
+        let mut keys = Vec::new();
+        for ino in 0..1000u64 {
+            keys.push((1u64, ino));
+        }
+        for key in &keys {
+            assert!(seen.insert(*key), "首次插入应返回 true: {key:?}");
+        }
+        for key in &keys {
+            assert!(!seen.insert(*key), "重复插入应返回 false: {key:?}");
+        }
+        // 不同 dev 的相同 ino 是不同文件，不应互相去重。
+        assert!(seen.insert((2u64, 0)));
+    }
+
+    #[test]
+    fn io_budget_never_exceeds_total_parallelism() {
+        // 关键不变量：规则级 × 目录级不超过总预算，避免嵌套过度并行。
+        for rule_count in [0usize, 1, 2, 4, 8, 64] {
+            let budget = IoBudget::compute(rule_count);
+            assert!(budget.rule_workers >= 1);
+            assert!(budget.dir_workers >= 1);
+            assert!(
+                budget.rule_workers * budget.dir_workers <= 8,
+                "规则数 {rule_count} 时预算超限: {}x{}",
+                budget.rule_workers,
+                budget.dir_workers
+            );
+        }
+    }
+
+    #[test]
+    fn hardlinked_file_is_counted_once() {
+        // 端到端验证去重：两个硬链接指向同一 inode，只能计一次。
+        let root =
+            std::env::temp_dir().join(format!("cachepal-hardlink-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let original = root.join("original.bin");
+        std::fs::write(&original, vec![7u8; 8192]).unwrap();
+        let link = root.join("link.bin");
+        if std::fs::hard_link(&original, &link).is_err() {
+            // 文件系统不支持硬链接时跳过（本测试的核心是去重语义，不是链接能力）。
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+
+        let policy = crate::safety::Policy::new(
+            &dirs::home_dir().unwrap_or_else(|| PathBuf::from("~")),
+            &Registry::default(),
+            false,
+        );
+        let progress = ScanProgressState::new(0, None);
+        let (bytes, count, _) = measure_path(
+            &root,
+            &policy,
+            &SeenFiles::default(),
+            &CancelToken::default(),
+            &progress,
+            2,
+        )
+        .expect("测量应成功");
+
+        assert_eq!(count, 1, "硬链接的两个路径只能计为一个文件");
+        assert_eq!(bytes, 8192, "字节数不应因硬链接重复计入");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! Application memory rankings are independent of machine-wide memory sampling.
 use super::{memory, models::ProcessMemorySummary};
 use crate::CoreResult;
-use cachepal_legacy_platform::system_resources::memory::{ProcessMemorySampler, ProcessMemorySource};
+use cachepal_legacy_platform::system_resources::memory::{
+    ProcessMemorySampler, ProcessMemorySource,
+};
 
 pub struct ProcessMemoryService<S = ProcessMemorySampler> {
     source: S,

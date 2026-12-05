@@ -4,6 +4,74 @@
 
 本文档描述了 CachePal-Rust 项目的整体架构设计，包括系统组成、模块划分、数据流、平台适配和安全模型。本架构基于原 Go 版本的功能，采用 Rust 和 Tauri v2 进行现代化重构。
 
+> **⚠️ 阅读前必读：本文档描述的是「目标架构」，不等于「当前运行的代码」。**
+> 仓库里同时存在两套实现：一套在役（`cachepal-core` + `cachepal-services`），
+> 一套是待迁移的参考实现（`cachepal-legacy-*`，约 24 万行，默认不编译）。
+> 排查线上行为时**必须先确认代码属于哪一套**，否则会得出错误结论。
+> 详见下方「在役实现与待迁移参考层」。
+
+## 在役实现与待迁移参考层
+
+这是理解本仓库最重要的一件事。Go → Rust 迁移过程中，旧实现被完整保留为
+参考层，但**生产路径并不执行它**。
+
+### 依赖事实
+
+`cachepal-services/Cargo.toml` **不依赖** `cachepal-legacy-core`。
+`src-tauri` 对 legacy-core 的引用全部集中在 `resident/` 下的
+`system_resources`（托盘资源监控）。
+
+| Crate | 行数 | 生产路径状态 |
+|---|---|---|
+| `cachepal-core` | ~34k | ✅ **在役**——主扫描/清理引擎 |
+| `cachepal-services` | ~11k | ✅ **在役**——服务分派层 |
+| `src-tauri` | ~30k | ✅ **在役**——应用壳 |
+| `cachepal-legacy-core` | ~139k | ⚠️ 仅 `system_resources` + `shared` + `http_client` + `filesystem::metadata` + `applications` 进程控制子模块在役；其余约 11 万行零引用 |
+| `cachepal-legacy-platform` | ~104k | ⚠️ 仅 `system_resources` / `diagnostics` / 进程控制在役 |
+
+### legacy-core 的 feature gate
+
+默认构建只编译在役的依赖闭包，其余模块用 `migration-reference` feature 隔离：
+
+```bash
+# 默认：只编译在役部分（生产构建用这个）
+cargo build
+
+# 开启待迁移参考层（迁移开发、跑 legacy 测试/benchmark 时用）
+cargo build -p cachepal-legacy-core --features migration-reference
+```
+
+被 gate 的模块：`cleanup`、`storage`（含 traversal / duplicates / large_files /
+index）、`privacy`、`reporting`、`startup`、`system_maintenance`、
+`system_settings`、`ai`、`history`、`system_capabilities`、`system_inventory`，
+以及 `applications` / `filesystem` 的非进程控制子模块。
+
+> **注意**：`cachepal-legacy-platform` **没有**做 feature gate。平台树
+> （`macos/` 22k 行、`windows/` 40k 行）内部相互引用密集，逐模块 gate 的
+> 风险高于收益，因此保持原样编译。这部分仍计入编译时间。
+
+### 为什么这很重要
+
+1. **不要照着 legacy 代码推断线上行为。** legacy 里那套精良的实现——设备感知
+   并行调度（`storage/traversal/parallel_analysis.rs`）、50 万条哈希缓存
+   （`storage/duplicates/hash_cache.rs`）、增量索引（`storage/index/cache.rs`）、
+   7 级 Risk 模型——**全部没有在跑**。实际执行的是 `cachepal-core` 里较简单的实现。
+2. **性能优化的靶子在 `cachepal-core`。** 优化 legacy 层对用户感知零影响。
+3. **benchmark 也要看目标。** `cachepal-legacy-core/examples/` 下的
+   `storage_scan_benchmark.rs` 等测的是未运行的 legacy 层，不能用来验证
+   生产性能。要量化生产性能，需先给 `cachepal-core::scan` 补同等基准。
+4. **文档与代码会漂移。** 本文档后续章节描述的模块职责以「目标架构」为准；
+   判断某段代码是否在役，以依赖图和 feature gate 为准，不要以本文档为准。
+
+### 待决策
+
+legacy 层的去留尚未定论，当前采取「隔离但不删除」的可逆策略。三个选项：
+
+- **作为迁移目标逐步接管**：`cachepal-core` 的简化实现视为过渡品，按模块从
+  legacy 毕业。此时应制定明确的迁移路线图与验收标准。
+- **废弃并删除**：约 24 万行纯负担，删除后编译时间、二进制体积、认知负担同时下降。
+- **维持现状**：两套实现都在维护、一套在跑一套不在——**长期成本最高，不推荐**。
+
 ## 架构愿景
 
 ### 目标
@@ -63,6 +131,12 @@
 │  │  │ 解释引擎 │  技能管理  │  Agent配置 │             │  │
 │  │  └──────────┘ └──────────┘ └──────────┘             │  │
 │  └──────────────────────────────────────────────────────┘  │
+│                                                            │
+│  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐  │
+│    cachepal-legacy-core / -platform  (~24 万行)            │
+│  │ ⚠️ 待迁移参考层，默认不编译（feature = migration-reference）│
+│    仅 system_resources / diagnostics / 进程控制在役        │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
 └─────────────────────────────────────────────────────────────┘
                               │
                  平台抽象层
@@ -185,8 +259,14 @@ impl Risk {
 
 #### 设计目标
 - **薄封装**: 服务层是核心逻辑的薄封装
+  > ⚠️ **与实际不符。** `engine.rs` 单文件 2,300+ 行，是全局可变状态容器
+  > （registry / settings / history / ledger / bins / emit 全在一个 `Mutex<Engine>` 里），
+  > 并非薄封装：它自行推导扫描摘要（`summary_from_plan`）、管理清理账本、维护历史记录。
+  > 这是当前的实际形态，也是「扫描期间只读调用被阻塞」的根因。重构方向见
+  > 「已知架构债」。
 - **API兼容**: 保持与原Go版本API完全兼容
 - **错误转换**: 将核心错误转换为前端友好的错误
+  > ⚠️ 部分实现为 `Result<_, String>`，丢失了结构化错误码，前端只能做字符串匹配。
 - **事件发布**: 发布系统事件供前端监听
 
 #### 服务结构
@@ -430,70 +510,60 @@ impl SafetyGate {
 
 ### 性能优化策略
 
-#### 1. 并行处理
-```rust
-// 使用Rayon进行数据并行
-use rayon::prelude::*;
+> **⚠️ 本节原示例代码与实际实现不符，已修正。**
+> `cachepal-core` **不依赖 rayon**，扫描并行用 `std::thread::scope` 手工管理；
+> 也**不用 `tokio::fs` 做异步 IO**——扫描是同步阻塞的 CPU/IO 密集型工作，
+> 由 Tauri 层的 `spawn_blocking` 隔离在 async runtime 之外。
+> 原文档的 rayon / `tokio::fs` / `lru` 示例属于目标架构设想，不是现状。
 
-fn scan_directory_parallel(path: &Path) -> Vec<ScanResult> {
-    let entries: Vec<PathBuf> = read_dir_entries(path);
-    
-    entries.par_iter()
-        .map(|entry| scan_single_entry(entry))
-        .filter_map(Result::ok)
-        .collect()
-}
+#### 1. 并行处理（现状）
+```rust
+// crates/cachepal-core/src/scan/mod.rs
+// 规则级并行：最多 4 个 worker
+let worker_count = std::thread::available_parallelism().clamp(1, 4);
+std::thread::scope(|scope| {
+    for rule in rules {
+        scope.spawn(|| scan_one_rule(rule, ...));
+    }
+});
+
+// measure_path() 内部目录级并行：又各自 clamp(1, 4)
+let workers = std::thread::available_parallelism().clamp(1, 4);
 ```
 
-#### 2. 异步处理
-```rust
-// 使用tokio进行异步IO
-use tokio::fs;
+> **已知问题：4 × 4 = 16 线程的嵌套过度并行。** 两层各自独立 spawn，
+> 8 核机器上理论 16 线程同时做磁盘元数据 IO，超过设备队列深度后只增加
+> 上下文切换与锁竞争。应改为共享一个 work-stealing 队列，总线程数按设备类型
+> 定档（SSD / 机械盘 / 网络盘）。参考实现见 legacy 层
+> `storage/traversal/parallel_analysis.rs` 的 `ScanDeviceClass` 调度——**但那段代码
+> 当前不在生产路径运行**。
 
-async fn async_scan(path: PathBuf) -> Result<ScanResult> {
-    let metadata = fs::metadata(&path).await?;
-    let content = if metadata.is_dir() {
-        scan_directory_async(&path).await?
-    } else {
-        scan_file_async(&path).await?
-    };
-    
-    Ok(ScanResult::new(path, content))
-}
+#### 2. 异步处理（现状）
+```rust
+// src-tauri/src/commands.rs
+// 扫描/清理是 CPU/IO 密集型同步工作。留在 async runtime 会冻结 WebView，
+// 表现为「没有扫描动效」和「取消按钮点了没反应」。
+let result = tauri::async_runtime::spawn_blocking(move || dispatch(&call, dispatch_args)).await
 ```
+
+取消令牌放在 Engine 锁之外（`engine.rs` 的 `SCAN_CANCEL`），`dispatch` 在拿锁
+之前就置位——这解决了「扫描持锁时取消按钮排队」的经典死锁。
+
+> **已知问题：Engine 全局锁仍会阻塞只读调用。** `do_scan(&mut self)` 全程持有
+> `&mut self`，扫描期间 `Overview` / `Disk` / `StartupService.List` 等都会排队。
+> 进度与最近一次扫描结果已迁到独立的 `RwLock<ScanSnapshot>`，
+> `ScanProgress` / `LastScan` 走无锁快速路径；其余只读调用仍受 Engine 锁影响。
 
 #### 3. 缓存策略
-```rust
-// LRU缓存设计
-use lru::LruCache;
-
-struct ScanCache {
-    cache: Mutex<LruCache<PathBuf, CachedScan>>,
-    ttl: Duration,
-}
-
-impl ScanCache {
-    async fn get_or_scan(&self, path: &Path) -> Result<ScanResult> {
-        let mut cache = self.cache.lock().await;
-        
-        if let Some(cached) = cache.get(path) {
-            if cached.is_fresh(self.ttl) {
-                return Ok(cached.result.clone());
-            }
-        }
-        
-        // 缓存未命中，执行扫描
-        let result = scan_path(path).await?;
-        cache.put(path.to_path_buf(), CachedScan::new(result.clone()));
-        
-        Ok(result)
-    }
-}
-```
+`cachepal-core` 依赖 `moka`（sync）。扫描结果缓存与增量索引的设计见 legacy 层
+`storage/index/cache.rs`——**当前不在生产路径运行**。
 
 #### 4. 增量处理
+> **⚠️ 本节为设想，非现状。** 生产路径每次 `TaskService.Scan` 都是全量扫描，
+> 没有增量 diff。增量索引实现位于 legacy 层 `storage/index/cache.rs`，未在役。
+
 ```rust
-// 增量扫描和清理
+// 增量扫描和清理（目标设计，当前未实现）
 struct IncrementalProcessor {
     last_state: Option<SystemState>,
     diff_engine: DiffEngine,

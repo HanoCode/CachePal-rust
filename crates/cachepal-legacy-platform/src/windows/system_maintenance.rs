@@ -1211,7 +1211,9 @@ mod tests {
     #[ignore = "changes Windows system state and opens UAC; run only on an authorized VM"]
     fn actual_elevated_maintenance_tasks_reuse_one_helper_session() {
         let task_ids = std::env::var("CACHEPAL_LEGACY_MAINTENANCE_REUSE_TASKS")
-            .expect("CACHEPAL_LEGACY_MAINTENANCE_REUSE_TASKS must contain two comma-separated task IDs")
+            .expect(
+                "CACHEPAL_LEGACY_MAINTENANCE_REUSE_TASKS must contain two comma-separated task IDs",
+            )
             .split(',')
             .map(str::trim)
             .filter(|value| !value.is_empty())

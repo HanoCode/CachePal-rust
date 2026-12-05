@@ -4,7 +4,9 @@ use super::{
     running_identity,
 };
 use crate::{CoreError, CoreResult};
-use cachepal_legacy_platform::system_resources::memory::{MemorySampler, MemorySource, ProcessMemory};
+use cachepal_legacy_platform::system_resources::memory::{
+    MemorySampler, MemorySource, ProcessMemory,
+};
 
 pub fn request(application_id: &str) -> CoreResult<ApplicationQuitStatus> {
     if application_id.len() != 64 || !application_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {

@@ -4,34 +4,58 @@ version.workspace = true
 edition = "2021"
 rust-version.workspace = true
 
+[features]
+# 生产路径只用到 system_resources 及其依赖闭包（shared / http_client /
+# filesystem::metadata / applications 的进程控制子模块）。默认只编译这一部分，
+# 让编译时间、二进制体积与依赖图反映真实架构。
+default = []
+# 待迁移的参考实现：cleanup / storage / applications 完整面 / privacy /
+# reporting / startup / system_maintenance / system_settings / ai。
+# 这些模块在生产路径中零引用，但仍是迁移目标，因此保留在仓库里并用 feature
+# 隔离，而不是删除。迁移推进时逐个模块从这里毕业。
+migration-reference = [
+  "dep:rusqlite",
+  "dep:quick-xml",
+  "dep:serde-saphyr",
+  "dep:chrono",
+  "dep:toml",
+  "dep:hmac",
+  "dep:base64",
+  "dep:plist",
+  "dep:encoding_rs",
+  "dep:winreg",
+]
+
 [dependencies]
 blake3 = "1.8.7"
 fs2 = "0.4.3"
 cachepal-legacy-platform = { path = "../cachepal-legacy-platform" }
 log = "0.4.34"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+# 以下依赖仅被 migration-reference 模块使用，默认不编译。
+# rusqlite 的 bundled 特性会编译 SQLite C 源码，是构建耗时的大头。
+rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
 # Keep byte-oriented parsing for Windows catalogs with mixed UTF-8 and GBK attributes.
-quick-xml = "0.41.0"
+quick-xml = { version = "0.41.0", optional = true }
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.151"
-serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize"], optional = true }
 reqwest = { version = "0.13.5", features = ["json"] }
 tokio = { version = "1.53.2", features = ["sync", "time", "macros", "net"] }
 tempfile = "3.27.0"
 sha2 = "0.11.0"
-hmac = "0.13.0"
-base64 = "0.23.1"
+hmac = { version = "0.13.0", optional = true }
+base64 = { version = "0.23.1", optional = true }
 uuid = { version = "1.27.0", features = ["v4"] }
-toml = "1.1.7"
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+toml = { version = "1.1.7", optional = true }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"], optional = true }
 
 [build-dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.7"
 
 [target.'cfg(windows)'.dependencies]
-encoding_rs = "0.8.42"
-winreg = "0.56.0"
+encoding_rs = { version = "0.8.42", optional = true }
+winreg = { version = "0.56.0", optional = true }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
 
 [target.'cfg(windows)'.dev-dependencies]
@@ -41,4 +65,4 @@ windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_
 libc = "0.2.190"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-plist = "1.10.1"
+plist = { version = "1.10.1", optional = true }

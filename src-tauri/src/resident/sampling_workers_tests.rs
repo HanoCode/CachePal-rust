@@ -409,7 +409,10 @@ fn native_temperature_is_independent_of_blocked_battery_and_auxiliary_sources() 
         };
         let temperature = observed.value.temperature.unwrap().unwrap();
         assert!(temperature.celsius > 0.0);
-        println!("native_temperature_isolation blocked_task={blocked_task:?} temperature_us={elapsed_us} sampled_at_ms={:?}", temperature.sampled_at_ms);
+        println!(
+            "native_temperature_isolation blocked_task={blocked_task:?} temperature_us={elapsed_us} sampled_at_ms={:?}",
+            temperature.sampled_at_ms
+        );
     }
 }
 

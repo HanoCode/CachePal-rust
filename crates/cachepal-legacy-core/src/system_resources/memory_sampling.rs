@@ -57,7 +57,8 @@ mod tests {
                 used_bytes: 45,
                 free_bytes: 55,
                 swap_used_bytes: 2,
-                pressure: cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
+                pressure:
+                    cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
                 process_memory_kind:
                     cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
                 processes: details.then(|| {

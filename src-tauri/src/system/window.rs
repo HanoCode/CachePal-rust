@@ -18,6 +18,7 @@ pub fn show_main(app: &AppHandle) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn main_visible(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN_LABEL)
         .and_then(|w| w.is_visible().ok())
@@ -64,17 +65,16 @@ pub fn hide_panel(app: &AppHandle) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn toggle_panel(app: &AppHandle, rect: Option<(f64, f64, f64, f64)>) {
     log::debug!("toggle_panel called, rect: {:?}", rect);
-    
+
     let window = app.get_webview_window(TRAY_LABEL);
     log::debug!("tray window exists: {}", window.is_some());
-    
-    let visible = window
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
+
+    let visible = window.and_then(|w| w.is_visible().ok()).unwrap_or(false);
     log::debug!("tray window visible: {}", visible);
-    
+
     if visible {
         hide_panel(app);
         log::info!("tray panel hidden");
@@ -85,6 +85,7 @@ pub fn toggle_panel(app: &AppHandle, rect: Option<(f64, f64, f64, f64)>) {
 }
 
 /// 托盘动作：显示主窗口并通过原项目同名事件通知前端跳转。
+#[cfg(not(target_os = "macos"))]
 pub fn navigate(app: &AppHandle, action: &str) {
     show_main(app);
     let _ = app.emit("tray:navigate", action.to_string());

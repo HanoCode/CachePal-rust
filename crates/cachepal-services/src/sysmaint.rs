@@ -94,7 +94,8 @@ pub fn progress_reporter(key: &'static str) -> impl Fn(usize, usize, &str) + Sen
         fn publish(&self, done: usize, total: usize, current: &str, force: bool) {
             let now = Instant::now();
             let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-            if !force && last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(100)) {
+            if !force && last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(100))
+            {
                 return;
             }
             *last = Some(now);

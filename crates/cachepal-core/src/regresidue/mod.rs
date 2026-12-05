@@ -219,7 +219,9 @@ pub fn scan_with(
         if let Some(report) = progress {
             report(index, total, &app_name);
         }
-        let Ok(cmd) = reg_query_value_with(HKCR_APPLICATIONS, &app_name, r"shell\open\command", cancel) else {
+        let Ok(cmd) =
+            reg_query_value_with(HKCR_APPLICATIONS, &app_name, r"shell\open\command", cancel)
+        else {
             continue;
         };
         let exe = expand_env_vars(&extract_exe_path(&cmd));

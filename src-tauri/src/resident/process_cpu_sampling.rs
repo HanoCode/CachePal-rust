@@ -1,13 +1,13 @@
 //! Application counters have their own cadence and cannot delay overview readings.
 use super::sampling_schedule::{Demand, SamplingSlot};
-use super::sampling_workers::{timestamp_ms, SamplingEvent};
+use super::sampling_workers::{SamplingEvent, timestamp_ms};
 use cachepal_legacy_core::system_resources::{
     metrics::{MetricId, MetricReading, MetricStatus},
     readings::ResourceCache,
 };
 use cachepal_legacy_core::{
-    system_resources::{models::ProcessCpuSummary, process_cpu::ProcessCpuService},
     CoreResult,
+    system_resources::{models::ProcessCpuSummary, process_cpu::ProcessCpuService},
 };
 use std::{
     sync::mpsc::{self, SyncSender, TrySendError},
@@ -79,7 +79,9 @@ impl ProcessCpuSampling {
                 status: MetricStatus::Failed,
                 ..Default::default()
             });
-            log::error!("resident_process_cpu_worker_exited outcome=defer_restart retry_after_ms={RESTART_DELAY_MS}");
+            log::error!(
+                "resident_process_cpu_worker_exited outcome=defer_restart retry_after_ms={RESTART_DELAY_MS}"
+            );
         }
         if let Some(until) = self.closed_until_ms {
             if !active || now_ms < until {
@@ -137,7 +139,9 @@ impl ProcessCpuSampling {
                         status: MetricStatus::Failed,
                         ..Default::default()
                     });
-                    log::error!("resident_process_cpu_worker_closed generation={generation} outcome=defer_restart retry_after_ms={RESTART_DELAY_MS}");
+                    log::error!(
+                        "resident_process_cpu_worker_closed generation={generation} outcome=defer_restart retry_after_ms={RESTART_DELAY_MS}"
+                    );
                     return true;
                 }
             }

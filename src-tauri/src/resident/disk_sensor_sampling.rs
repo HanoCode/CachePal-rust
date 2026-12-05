@@ -4,8 +4,8 @@ use super::{
     sampling_schedule::Demand,
 };
 use cachepal_legacy_platform::{
-    system_resources::{disk_health::DiskHealth, disk_temperature::DiskTemperature},
     PlatformResult,
+    system_resources::{disk_health::DiskHealth, disk_temperature::DiskTemperature},
 };
 
 type HealthReading = (u64, PlatformResult<DiskHealth>);
@@ -34,8 +34,10 @@ impl Reader {
             detail_temperature_state,
         } = self;
         let volumes = demand.volumes.as_deref().unwrap_or(&[]);
-        let selected =
-            cachepal_legacy_core::system_resources::disk::select(volumes, demand.selection.as_deref());
+        let selected = cachepal_legacy_core::system_resources::disk::select(
+            volumes,
+            demand.selection.as_deref(),
+        );
         let health_reading = selected
             .filter(|_| demand.disk_health || demand.detailed)
             .map(|volume| health.observation(volume, timestamp_ms, demand.detailed));

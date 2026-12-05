@@ -129,7 +129,9 @@ impl ResourceCache {
                 };
             }
             Err(error) => {
-                let status = if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported {
+                let status = if error.code()
+                    == cachepal_legacy_platform::PlatformErrorCode::Unsupported
+                {
                     MetricStatus::Unsupported
                 } else if error.code() == cachepal_legacy_platform::PlatformErrorCode::ItemChanged {
                     MetricStatus::Disconnected

@@ -140,11 +140,9 @@ fn validate_permanent_delete_target_metadata(
     metadata: &fs::Metadata,
 ) -> Result<(), PermanentDeleteError> {
     if current_platform().is_link_like(metadata) {
-        return Err(
-            "CachePal cannot permanently delete a link or reparse point"
-                .to_string()
-                .into(),
-        );
+        return Err("CachePal cannot permanently delete a link or reparse point"
+            .to_string()
+            .into());
     }
     if metadata.is_file() || metadata.is_dir() {
         return Ok(());

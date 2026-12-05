@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tauri::Manager;
 
-use super::error::{into_command_result, CommandResult};
+use super::error::{CommandResult, into_command_result, run_blocking_value};
 use crate::resident::{
     self,
     panel_page::PanelPage,
@@ -26,6 +26,45 @@ pub fn monitoring_get_reading(
 #[tauri::command]
 pub fn monitoring_refresh(state: tauri::State<'_, Arc<ResidentState>>) {
     state.refresh_application_processes();
+}
+
+/// 解析单个应用图标并以 hex PNG 返回，前端拼成 data URL 显示。
+/// 图标服务与进程采样共用持久化缓存，因此重复请求不会再次查询系统。
+#[tauri::command]
+pub async fn resident_app_icon(
+    app: tauri::AppHandle,
+    path: String,
+    is_bundle: bool,
+) -> CommandResult<Option<String>> {
+    run_blocking_value("resident_app_icon", move || {
+        use cachepal_legacy_platform::{
+            NativeFileIconItemKind, NativeFileIconMode, NativeFileIconRequest,
+            NativeFileIconService,
+        };
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .ok()
+            .map(|dir| dir.join("cache").join("file-icons"));
+        let result = NativeFileIconService::load(
+            vec![NativeFileIconRequest {
+                path,
+                kind: if is_bundle {
+                    NativeFileIconItemKind::Directory
+                } else {
+                    NativeFileIconItemKind::File
+                },
+                mode: if is_bundle || cfg!(target_os = "linux") {
+                    NativeFileIconMode::Path
+                } else {
+                    NativeFileIconMode::Automatic
+                },
+            }],
+            cache,
+        );
+        result.assets.first().map(|asset| hex::encode(&asset.png))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -158,7 +197,9 @@ pub async fn monitoring_release_memory(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<ResidentState>>,
 ) -> CommandResult<cachepal_legacy_core::system_resources::release::MemoryReleaseResult> {
-    use cachepal_legacy_core::system_resources::release::{MemoryReleaseResult, MemoryReleaseStatus};
+    use cachepal_legacy_core::system_resources::release::{
+        MemoryReleaseResult, MemoryReleaseStatus,
+    };
     let result = tauri::async_runtime::spawn_blocking(move || {
         resident::memory_release::execute_configured(&app, false, None)
     })
@@ -229,8 +270,8 @@ pub async fn memory_release_save_preferences(
 }
 
 #[tauri::command]
-pub async fn memory_release_applications(
-) -> CommandResult<Vec<cachepal_legacy_core::system_resources::release_policy::ExcludedApplication>> {
+pub async fn memory_release_applications()
+-> CommandResult<Vec<cachepal_legacy_core::system_resources::release_policy::ExcludedApplication>> {
     super::error::run_blocking(
         "memory_release_applications",
         cachepal_legacy_core::system_resources::release_policy::running_applications,
@@ -319,8 +360,8 @@ pub async fn resident_floating_page(
 }
 
 #[tauri::command]
-pub async fn resident_get_taskbar_monitors(
-) -> CommandResult<resident::taskbar_display::monitors::Catalogue> {
+pub async fn resident_get_taskbar_monitors()
+-> CommandResult<resident::taskbar_display::monitors::Catalogue> {
     super::error::run_blocking(
         "resident_get_taskbar_monitors",
         resident::taskbar_display::monitors,

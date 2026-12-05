@@ -296,7 +296,10 @@ async fn waiting_for_obsolete_probes_advances_the_snapshot_revision() {
     let waiting = &events[events.len() - 1];
     assert!(!before_wait.probes.ipv4.loading);
     assert!(waiting.probes.ipv4.loading);
-    assert!(waiting.revision > before_wait.revision, "distinct loading states must not share a revision that permits an older response to replace them");
+    assert!(
+        waiting.revision > before_wait.revision,
+        "distinct loading states must not share a revision that permits an older response to replace them"
+    );
 }
 
 #[test]

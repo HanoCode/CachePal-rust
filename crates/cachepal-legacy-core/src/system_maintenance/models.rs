@@ -1,4 +1,6 @@
-use cachepal_legacy_platform::{PlatformSystemMaintenanceDiagnosticCode, PlatformSystemMaintenancePhase};
+use cachepal_legacy_platform::{
+    PlatformSystemMaintenanceDiagnosticCode, PlatformSystemMaintenancePhase,
+};
 use serde::{Deserialize, Serialize};
 
 pub const SYSTEM_MAINTENANCE_CATALOG_SCHEMA_VERSION: u32 = 1;

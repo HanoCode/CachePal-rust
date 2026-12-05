@@ -1,11 +1,11 @@
 //! Publish one immutable snapshot to native surfaces and visible WebViews.
-use super::runtime::{ResidentReading, ResidentState, READING_EVENT};
-use cachepal_core::sysstatus::{publish_gpu_name, publish_machine_sample, MachineSample};
+use super::runtime::{READING_EVENT, ResidentReading, ResidentState};
+use cachepal_core::sysstatus::{MachineSample, publish_gpu_name, publish_machine_sample};
 use cachepal_legacy_platform::system_resources::network::InterfaceKind;
 use std::sync::{
+    Arc, Mutex,
     atomic::Ordering,
     mpsc::{self, SyncSender},
-    Arc, Mutex,
 };
 use tauri::{Emitter, Manager};
 
@@ -30,7 +30,12 @@ fn publish_machine_reading(reading: &ResidentReading) {
     if let Some(value) = r.cpu_temperature.value.as_ref() {
         sample.chip_temp = value.celsius;
     }
-    if let Some(name) = r.gpu_details.value.as_ref().map(|v| v.adapter_name.as_str()) {
+    if let Some(name) = r
+        .gpu_details
+        .value
+        .as_ref()
+        .map(|v| v.adapter_name.as_str())
+    {
         if !name.is_empty() {
             publish_gpu_name(name.to_string());
         }
@@ -63,7 +68,11 @@ fn publish_machine_reading(reading: &ResidentReading) {
     }
     if let Some(value) = r.fan_speed.value.as_ref() {
         sample.fan_count = value.fans.len() as i64;
-        sample.fans = value.fans.iter().filter_map(|f| f.rpm.map(|v| v as i64)).collect();
+        sample.fans = value
+            .fans
+            .iter()
+            .filter_map(|f| f.rpm.map(|v| v as i64))
+            .collect();
     }
     if let Some(value) = r.system_power.value.as_ref() {
         sample.power = value.watts;

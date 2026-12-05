@@ -4,12 +4,12 @@
 //! 两者都自带并行 worker。平台不支持或失败时返回 None，由调用方回退到可移植 Walker。
 
 use super::{
-    CancelToken, Coverage, DirNode, DirRecord, Entry, Progress, ProgressCallback, ScanResult,
-    SNAPSHOT_DIRS_LIMIT, VISIBLE_ENTRY_LIMIT,
+    CancelToken, Coverage, DirNode, DirRecord, Entry, Progress, ProgressCallback,
+    SNAPSHOT_DIRS_LIMIT, ScanResult, VISIBLE_ENTRY_LIMIT,
 };
 use cachepal_legacy_platform::{
-    current_platform, FastAnalysisQuery, FastAnalysisRecord, FastAnalysisScanError, NameExclusions,
-    Platform, ScanPurpose,
+    FastAnalysisQuery, FastAnalysisRecord, FastAnalysisScanError, NameExclusions, Platform,
+    ScanPurpose, current_platform,
 };
 use std::collections::HashMap;
 use std::io;
@@ -172,7 +172,9 @@ fn build_hierarchy(root: &Path, dirs: &[DirRecord], root_entries: &[Entry]) -> D
     nodes.insert(root.to_path_buf(), empty_node(root));
     for dir in dirs {
         let path = PathBuf::from(&dir.path);
-        let node = nodes.entry(path.clone()).or_insert_with(|| empty_node(&path));
+        let node = nodes
+            .entry(path.clone())
+            .or_insert_with(|| empty_node(&path));
         node.bytes = dir.bytes;
         node.file_count = dir.file_count;
     }
@@ -193,19 +195,24 @@ fn build_hierarchy(root: &Path, dirs: &[DirRecord], root_entries: &[Entry]) -> D
         if path == root {
             continue;
         }
-        let depth = path.components().count().saturating_sub(root.components().count());
+        let depth = path
+            .components()
+            .count()
+            .saturating_sub(root.components().count());
         if depth > 6 {
             continue;
         }
-        let Some(parent) = path.parent() else { continue };
-        let Some(node) = nodes.remove(&path) else { continue };
+        let Some(parent) = path.parent() else {
+            continue;
+        };
+        let Some(node) = nodes.remove(&path) else {
+            continue;
+        };
         if let Some(parent_node) = nodes.get_mut(parent) {
             if parent_node.children.len() < 64 {
                 parent_node.children.push(node);
             }
         }
     }
-    nodes
-        .remove(root)
-        .unwrap_or_else(|| empty_node(root))
+    nodes.remove(root).unwrap_or_else(|| empty_node(root))
 }

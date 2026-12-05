@@ -2,12 +2,12 @@
 use super::{layout::Bounds, monitors::Monitor};
 use std::ptr;
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         UI::{Shell::*, WindowsAndMessaging::*},
     },
+    core::w,
 };
 
 pub(super) struct Screen {

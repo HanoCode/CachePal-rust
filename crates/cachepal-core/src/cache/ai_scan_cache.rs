@@ -1,11 +1,11 @@
 //! AI磁盘扫描缓存模块
 //! 解决AI工具/会话的4-5秒磁盘扫描未加缓存的问题
-//! 
+//!
 //! 缓存策略：
 //! 1. 内存缓存：使用moka的高性能缓存
 //! 2. 磁盘缓存：序列化到本地文件系统
 //! 3. 会话缓存：同一会话内的多次请求复用结果
-//! 
+//!
 //! 缓存键：session_id:path:scan_mode
 
 use std::{
@@ -14,16 +14,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use chrono;
 use moka::sync::Cache;
 use serde::{Deserialize, Serialize};
 use tokio::{
     fs,
     sync::RwLock,
-    time::{sleep, Instant},
+    time::{Instant, sleep},
 };
-use chrono;
 
-use crate::diskanalysis::{Coverage, Entry, DirNode};
+use crate::diskanalysis::{Coverage, DirNode, Entry};
 use std::collections::HashMap;
 
 /// AI磁盘扫描模式
@@ -113,8 +113,8 @@ impl AIScanCacheEntry {
 
     /// 检查是否匹配给定的查询
     pub fn matches(&self, session_id: &str, path: &str, scan_mode: DiskAnalysisScanMode) -> bool {
-        self.session_id == session_id 
-            && self.path == path 
+        self.session_id == session_id
+            && self.path == path
             && self.scan_mode == scan_mode
             && self.is_valid()
     }
@@ -135,23 +135,23 @@ impl AIScanCache {
     /// 创建新的缓存管理器
     pub fn new(cache_dir: impl AsRef<Path>) -> Self {
         let cache_dir = cache_dir.as_ref().to_path_buf();
-        
+
         // 创建内存缓存
         let memory_cache = Cache::builder()
             .max_capacity(100)
             .time_to_live(Duration::from_secs(300)) // 5分钟
             .time_to_idle(Duration::from_secs(60)) // 1分钟未访问则淘汰
             .build();
-        
+
         let instance = Self {
             memory_cache: Arc::new(memory_cache),
             cache_dir,
             cleanup_lock: Arc::new(RwLock::new(false)),
         };
-        
+
         // 启动后台清理任务
         tokio::spawn(instance.clone().cleanup_task());
-        
+
         instance
     }
 
@@ -169,7 +169,7 @@ impl AIScanCache {
     ) -> Option<DiskAnalysisResult> {
         let path_str = path.to_string_lossy().to_string();
         let key = Self::cache_key(session_id, &path_str, scan_mode);
-        
+
         // 1. 先查内存缓存
         if let Some(entry) = self.memory_cache.get(&key) {
             if entry.is_valid() {
@@ -177,7 +177,7 @@ impl AIScanCache {
                 return Some(entry.result.clone());
             }
         }
-        
+
         // 2. 再查磁盘缓存
         if let Some(entry) = self.load_disk_entry(&key).await {
             if entry.is_valid() {
@@ -187,7 +187,7 @@ impl AIScanCache {
                 return Some(entry.result.clone());
             }
         }
-        
+
         None
     }
 
@@ -201,12 +201,12 @@ impl AIScanCache {
     ) {
         let path_str = path.to_string_lossy().to_string();
         let key = Self::cache_key(session_id, &path_str, scan_mode);
-        
+
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        
+
         let entry = AIScanCacheEntry {
             result: result.clone(),
             created_at: now,
@@ -215,10 +215,10 @@ impl AIScanCache {
             scan_mode,
             session_id: session_id.to_string(),
         };
-        
+
         // 1. 存入内存缓存
         self.memory_cache.insert(key.clone(), entry.clone());
-        
+
         // 2. 异步存入磁盘缓存
         let cache_dir = self.cache_dir.clone();
         let key_for_log = key.clone();
@@ -227,26 +227,26 @@ impl AIScanCache {
                 log::warn!("保存AI扫描缓存到磁盘失败: {} - {}", key, e);
             }
         });
-        
+
         log::debug!("AI扫描缓存已设置: key={}", key_for_log);
     }
 
     /// 清理指定会话的缓存
     pub async fn clear_session(&self, session_id: &str) {
         let mut keys_to_remove = Vec::new();
-        
+
         // 找出所有匹配的键
         for key in self.memory_cache.iter().map(|(k, _)| k) {
             if key.starts_with(session_id) {
                 keys_to_remove.push(key.to_string());
             }
         }
-        
+
         // 从内存缓存中移除
         for key in keys_to_remove {
             self.memory_cache.remove(&key);
         }
-        
+
         // 异步清理磁盘缓存
         let cache_dir = self.cache_dir.clone();
         let session_id_for_task = session_id.to_string();
@@ -256,14 +256,14 @@ impl AIScanCache {
                 log::warn!("清理会话磁盘缓存失败: {} - {}", session_id_for_task, e);
             }
         });
-        
+
         log::info!("已清理AI扫描会话缓存: session={}", session_id_for_log);
     }
 
     /// 加载磁盘缓存条目
     async fn load_disk_entry(&self, key: &str) -> Option<AIScanCacheEntry> {
         let file_path = self.cache_dir.join(sanitize_key(key));
-        
+
         match fs::read(&file_path).await {
             Ok(data) => {
                 match bincode::deserialize::<AIScanCacheEntry>(&data) {
@@ -287,34 +287,34 @@ impl AIScanCache {
             memory_usage_mb: self.get_memory_usage_mb(),
         }
     }
-    
+
     /// 获取内存使用情况（估算）
     fn get_memory_usage_mb(&self) -> f64 {
         // 简单估算：每个条目约1KB
         (self.memory_cache.iter().count() as f64) * 0.001
     }
-    
+
     /// 后台清理任务
     async fn cleanup_task(self) {
         loop {
             sleep(Duration::from_secs(600)).await; // 每10分钟清理一次
-            
+
             // 防止并发清理
             if *self.cleanup_lock.read().await {
                 continue;
             }
-            
+
             let mut lock = self.cleanup_lock.write().await;
             *lock = true;
-            
+
             // 清理过期缓存
             self.cleanup_expired().await;
-            
+
             // 清理磁盘缓存文件
             if let Err(e) = cleanup_disk_cache(&self.cache_dir).await {
                 log::warn!("清理磁盘缓存失败: {}", e);
             }
-            
+
             *lock = false;
         }
     }
@@ -325,22 +325,22 @@ impl AIScanCache {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        
+
         let mut keys_to_remove = Vec::new();
-        
+
         // 找出过期的键
         for (key, entry) in self.memory_cache.iter() {
             if now >= entry.expires_at {
                 keys_to_remove.push(key.to_string());
             }
         }
-        
+
         // 移除过期缓存
         let count = keys_to_remove.len();
         for key in keys_to_remove {
             self.memory_cache.remove(&key);
         }
-        
+
         if count > 0 {
             log::info!("清理了{}个过期的AI扫描缓存条目", count);
         }
@@ -348,19 +348,23 @@ impl AIScanCache {
 }
 
 /// 保存条目到磁盘
-async fn save_disk_entry(cache_dir: &Path, key: &str, entry: &AIScanCacheEntry) -> std::io::Result<()> {
+async fn save_disk_entry(
+    cache_dir: &Path,
+    key: &str,
+    entry: &AIScanCacheEntry,
+) -> std::io::Result<()> {
     // 确保缓存目录存在
     fs::create_dir_all(cache_dir).await?;
-    
+
     let file_path = cache_dir.join(sanitize_key(key));
     let data = bincode::serialize(entry)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    
+
     // 写入临时文件，然后原子重命名
     let temp_path = file_path.with_extension(".tmp");
     fs::write(&temp_path, &data).await?;
     fs::rename(&temp_path, &file_path).await?;
-    
+
     Ok(())
 }
 
@@ -370,28 +374,30 @@ async fn clear_session_disk_cache(cache_dir: &Path, session_id: &str) -> std::io
         Ok(entries) => entries,
         Err(_) => return Ok(()), // 目录不存在
     };
-    
+
     let mut cleaned = 0;
     let mut entries_stream = entries;
-    
+
     while let Some(entry) = entries_stream.next_entry().await? {
         let path = entry.path();
         if path.is_file() {
-            let filename = path.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            
+            let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+
             if filename.starts_with(session_id) {
                 fs::remove_file(&path).await?;
                 cleaned += 1;
             }
         }
     }
-    
+
     if cleaned > 0 {
-        log::debug!("清理了{}个会话磁盘缓存文件: session={}", cleaned, session_id);
+        log::debug!(
+            "清理了{}个会话磁盘缓存文件: session={}",
+            cleaned,
+            session_id
+        );
     }
-    
+
     Ok(())
 }
 
@@ -401,15 +407,15 @@ async fn cleanup_disk_cache(cache_dir: &Path) -> std::io::Result<()> {
         Ok(entries) => entries,
         Err(_) => return Ok(()), // 目录不存在
     };
-    
+
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    
+
     let mut cleaned = 0;
     let mut entries_stream = entries;
-    
+
     while let Some(entry) = entries_stream.next_entry().await? {
         let path = entry.path();
         if path.is_file() {
@@ -428,11 +434,11 @@ async fn cleanup_disk_cache(cache_dir: &Path) -> std::io::Result<()> {
             }
         }
     }
-    
+
     if cleaned > 0 {
         log::debug!("磁盘缓存清理完成，删除了{}个文件", cleaned);
     }
-    
+
     Ok(())
 }
 
@@ -468,14 +474,20 @@ where
         return Ok(cached_result);
     }
 
-    log::debug!("AI 磁盘扫描开始: session={}, path={}", session_id, path.display());
+    log::debug!(
+        "AI 磁盘扫描开始: session={}, path={}",
+        session_id,
+        path.display()
+    );
     let disk_result = scan().await?;
     let elapsed = start_time.elapsed().as_millis() as u64;
 
     // 把真实耗时写进结果，便于诊断到底是哪一段慢。
     let mut disk_result = disk_result;
     disk_result.scan_duration_ms = elapsed;
-    cache.set(session_id, path, scan_mode, disk_result.clone()).await;
+    cache
+        .set(session_id, path, scan_mode, disk_result.clone())
+        .await;
 
     log::debug!(
         "AI 磁盘扫描完成并已缓存: {}ms, session={}, path={}",
@@ -489,19 +501,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
     use chrono::Utc;
     use std::collections::HashMap;
+    use tempfile::tempdir;
 
     #[tokio::test]
     async fn test_cache_basic_operations() {
         let temp_dir = tempdir().unwrap();
         let cache = AIScanCache::new(temp_dir.path());
-        
+
         let session_id = "test_session";
         let path = Path::new("/test/path");
         let scan_mode = DiskAnalysisScanMode::Quick;
-        
+
         let test_result = DiskAnalysisResult {
             total_size: 1000,
             reclaimable_size: 500,
@@ -515,22 +527,24 @@ mod tests {
                 type_stats: HashMap::new(),
             },
         };
-        
+
         // 测试设置缓存
-        cache.set(session_id, path, scan_mode, test_result.clone()).await;
-        
+        cache
+            .set(session_id, path, scan_mode, test_result.clone())
+            .await;
+
         // 测试获取缓存
         let cached = cache.get(session_id, path, scan_mode).await;
         assert!(cached.is_some());
         assert_eq!(cached.unwrap().total_size, 1000);
-        
+
         // 测试清理会话缓存
         cache.clear_session(session_id).await;
-        
+
         let after_clear = cache.get(session_id, path, scan_mode).await;
         assert!(after_clear.is_none());
     }
-    
+
     /// 构造一个只统计调用次数的假扫描：用于验证缓存是否真的跳过了扫描。
     fn counting_scan(calls: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> DiskAnalysisResult {
         calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -552,8 +566,8 @@ mod tests {
     #[tokio::test]
     async fn scan_cache_skips_repeated_scans_for_same_key() {
         use std::sync::{
-            atomic::{AtomicUsize, Ordering},
             Arc,
+            atomic::{AtomicUsize, Ordering},
         };
 
         let temp_dir = tempdir().unwrap();
@@ -629,7 +643,10 @@ mod tests {
 
         assert!(cache.get("session-a", path, mode).await.is_none());
         assert_eq!(
-            cache.get("session-b", path, mode).await.map(|r| r.total_size),
+            cache
+                .get("session-b", path, mode)
+                .await
+                .map(|r| r.total_size),
             Some(2),
             "清理一个会话不应影响其他会话"
         );

@@ -45,7 +45,8 @@ pub struct CpuProcess {
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationCpu {
     pub processes: Vec<CpuProcess>,
-    pub location_status: cachepal_legacy_platform::system_resources::process_cpu::ProcessLocationStatus,
+    pub location_status:
+        cachepal_legacy_platform::system_resources::process_cpu::ProcessLocationStatus,
     pub pid: u32,
     #[serde(flatten)]
     pub application: ApplicationIdentity,

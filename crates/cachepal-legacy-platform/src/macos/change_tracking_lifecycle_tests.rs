@@ -66,7 +66,10 @@ fn assert_context_teardown(owner_panics: bool) {
         events,
         context_dropped: AtomicBool::new(false),
     });
-    let queue = DispatchQueue::new("app.cachepal-legacy.lifecycle-test", DispatchQueueAttr::SERIAL);
+    let queue = DispatchQueue::new(
+        "app.cachepal-legacy.lifecycle-test",
+        DispatchQueueAttr::SERIAL,
+    );
     queue.set_specific(NonNull::from(probe.as_ref()).cast(), || {});
 
     let path = CFString::from_str("/");

@@ -1,5 +1,7 @@
 //! Desktop serialization for an explicit memory action; the Core owns execution semantics.
-use cachepal_legacy_core::system_resources::release::{self, MemoryReleaseResult, MemoryReleaseStatus};
+use cachepal_legacy_core::system_resources::release::{
+    self, MemoryReleaseResult, MemoryReleaseStatus,
+};
 use std::sync::{Mutex, TryLockError};
 
 static ACTION: Mutex<()> = Mutex::new(());

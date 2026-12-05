@@ -251,12 +251,14 @@ fn incomplete_or_duplicate_metrics_and_invalid_fan_ids_are_rejected() {
     preferences.metrics[1] = preferences.metrics[0].clone();
     assert!(preferences.normalize().is_err());
     for ids in [vec![], vec![0, 0], vec![0, 1, 2], vec![10]] {
-        assert!(ResidentPreferences {
-            fan_ids: ids,
-            ..Default::default()
-        }
-        .normalize()
-        .is_err());
+        assert!(
+            ResidentPreferences {
+                fan_ids: ids,
+                ..Default::default()
+            }
+            .normalize()
+            .is_err()
+        );
     }
     let normalized = ResidentPreferences {
         fan_ids: vec![1, 0],
@@ -1001,11 +1003,13 @@ fn frequency_display_upgrade_preserves_order_and_defaults_new_items_off() {
             .count(),
         4
     );
-    assert!(migrated
-        .metrics
-        .iter()
-        .filter(|item| item.id.frequency_class().is_some())
-        .all(|item| !item.enabled));
+    assert!(
+        migrated
+            .metrics
+            .iter()
+            .filter(|item| item.id.frequency_class().is_some())
+            .all(|item| !item.enabled)
+    );
     previous["metrics"]
         .as_array_mut()
         .unwrap()
@@ -1166,11 +1170,13 @@ fn display_choice_upgrades_and_preserves_public_network_and_disconnected_identit
         fixed
     );
     for id in ["".to_string(), "x".repeat(1025), "a\0b".to_string()] {
-        assert!(ResidentPreferences {
-            taskbar_monitor: Some(id),
-            ..Default::default()
-        }
-        .normalize()
-        .is_err());
+        assert!(
+            ResidentPreferences {
+                taskbar_monitor: Some(id),
+                ..Default::default()
+            }
+            .normalize()
+            .is_err()
+        );
     }
 }

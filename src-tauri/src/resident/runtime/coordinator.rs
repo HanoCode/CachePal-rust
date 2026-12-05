@@ -1,7 +1,7 @@
 //! Drive desktop sampling without moving presentation lifetime into Core.
 use super::{
-    observation::{ObservationContext, ObservationState},
     ResidentState,
+    observation::{ObservationContext, ObservationState},
 };
 use crate::resident::{
     network_traffic, presentation, process_cpu_sampling,
@@ -17,9 +17,9 @@ use cachepal_legacy_core::system_resources::{
 };
 use std::{
     sync::{
+        Arc,
         atomic::Ordering,
         mpsc::{self, Receiver, SyncSender},
-        Arc,
     },
     time::{Duration, Instant},
 };
@@ -71,7 +71,9 @@ pub(super) fn run(
             && active
             && (wall_clock_reversed || u128::from(wall_loop_ms).abs_diff(loop_ms) > 2000)
         {
-            log::info!("resident_clock_gap monotonic_gap_ms={loop_ms} wall_gap_ms={wall_loop_ms} wall_clock_reversed={wall_clock_reversed} outcome=revalidate_freshness");
+            log::info!(
+                "resident_clock_gap monotonic_gap_ms={loop_ms} wall_gap_ms={wall_loop_ms} wall_clock_reversed={wall_clock_reversed} outcome=revalidate_freshness"
+            );
         }
         let resumed = wall_clock_reversed
             || u128::from(wall_loop_ms).abs_diff(loop_ms) > 2000
@@ -80,10 +82,14 @@ pub(super) fn run(
             jobs.resume();
             process_cpu.resume();
             cache.resume_sampling();
-            log::info!("resident_sampling_resumed wall_gap_ms={wall_loop_ms} monotonic_gap_ms={loop_ms} outcome=reprobe_sources_preserve_sample_times");
+            log::info!(
+                "resident_sampling_resumed wall_gap_ms={wall_loop_ms} monotonic_gap_ms={loop_ms} outcome=reprobe_sources_preserve_sample_times"
+            );
         }
         if delayed && !loop_delayed {
-            log::warn!("resident_sampling_delayed loop_ms={loop_ms} wall_gap_ms={wall_loop_ms} wall_clock_reversed={wall_clock_reversed}");
+            log::warn!(
+                "resident_sampling_delayed loop_ms={loop_ms} wall_gap_ms={wall_loop_ms} wall_clock_reversed={wall_clock_reversed}"
+            );
         } else if loop_delayed && !delayed {
             log::info!("resident_sampling_recovered");
         }
@@ -238,9 +244,18 @@ pub(super) fn run(
                 if statuses[index] != previous_status[index] {
                     log::info!(
                         "resident_metric_state metric={:?} from={:?} to={:?} now_ms={} sampled_at_ms={:?} sample_age_ms={:?} sample_in_future={} freshness_ms={} interval_ms={} coordinator_loop_ms={} wall_loop_ms={} wall_clock_reversed={}",
-                        MetricId::ALL[index], previous_status[index], statuses[index], now_ms, sample_times[index],
-                        sample_times[index].map(|at| now_ms.saturating_sub(at)), sample_times[index].is_some_and(|at| at > now_ms),
-                        MetricId::ALL[index].freshness_ms(), MetricId::ALL[index].interval_ms(), loop_ms, wall_loop_ms, wall_clock_reversed
+                        MetricId::ALL[index],
+                        previous_status[index],
+                        statuses[index],
+                        now_ms,
+                        sample_times[index],
+                        sample_times[index].map(|at| now_ms.saturating_sub(at)),
+                        sample_times[index].is_some_and(|at| at > now_ms),
+                        MetricId::ALL[index].freshness_ms(),
+                        MetricId::ALL[index].interval_ms(),
+                        loop_ms,
+                        wall_loop_ms,
+                        wall_clock_reversed
                     );
                 }
             }
@@ -260,7 +275,9 @@ pub(super) fn run(
                     if previous.is_none_or(|previous| previous.adapter_id != gpu.adapter_id) {
                         log::info!(
                             "resident_gpu_selected previous={} adapter={} name={} automatic={} usage_history_points={} temperature_history_points={}",
-                            cachepal_legacy_platform::diagnostics::text(previous.map_or("none", |value| value.adapter_id.as_str())),
+                            cachepal_legacy_platform::diagnostics::text(
+                                previous.map_or("none", |value| value.adapter_id.as_str())
+                            ),
                             cachepal_legacy_platform::diagnostics::text(&gpu.adapter_id),
                             cachepal_legacy_platform::diagnostics::text(&gpu.adapter_name),
                             jobs.slot(Query::Gpu).demand.selection.is_none(),
@@ -285,7 +302,10 @@ pub(super) fn run(
                                 "resident_network_selected reason={:?} automatic={} temporary_fallback={} kind={:?}",
                                 network.selection_reason,
                                 jobs.slot(Query::Network).demand.selection.is_none(),
-                                jobs.slot(Query::Network).demand.selection.as_deref()
+                                jobs.slot(Query::Network)
+                                    .demand
+                                    .selection
+                                    .as_deref()
                                     .is_some_and(|saved| saved != network.interface.id),
                                 network.interface.kind
                             );

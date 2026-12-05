@@ -9,11 +9,11 @@ use super::{
 };
 use std::{fs::OpenOptions, io::Write, path::PathBuf, ptr};
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::*, Graphics::Gdi::ScreenToClient, System::Threading::*,
         UI::WindowsAndMessaging::*,
     },
+    core::w,
 };
 
 /// A rapid disable/re-enable can briefly leave two companions alive. Serialize
@@ -290,13 +290,15 @@ mod tests {
             let _dpi = hosting::DpiContext::enter(rebar).unwrap();
             let _ownership = Ownership::acquire().expect("acquire the live layout lease");
             assert!(!super::super::peers::inspect(rebar).present);
-            assert!(FindWindowExW(
-                rebar,
-                ptr::null_mut(),
-                w!("CachePalTaskbarStatus"),
-                ptr::null()
-            )
-            .is_null());
+            assert!(
+                FindWindowExW(
+                    rebar,
+                    ptr::null_mut(),
+                    w!("CachePalTaskbarStatus"),
+                    ptr::null()
+                )
+                .is_null()
+            );
             let (container, list) = hosting::task_list(rebar).unwrap();
             let host = hosting::client_bounds(rebar).unwrap();
             let outer_before = relative_bounds(container, rebar).unwrap();

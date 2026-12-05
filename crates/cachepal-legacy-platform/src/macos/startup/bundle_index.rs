@@ -198,7 +198,10 @@ mod tests {
             match_score("org.example.cachepalvmfixture.orphan-agent", &application),
             0
         );
-        assert_eq!(match_score("appcachepal-legacydesktop.helper", &application), 0);
+        assert_eq!(
+            match_score("appcachepal-legacydesktop.helper", &application),
+            0
+        );
         assert_eq!(
             match_score("app.cachepal-legacy.desktop.helper", &application),
             100

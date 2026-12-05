@@ -4,7 +4,7 @@ use std::ptr;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, SIZE},
     Graphics::Gdi::*,
-    UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA},
+    UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
 };
 
 /// Stage and native code identify initialization, drawing, and presentation

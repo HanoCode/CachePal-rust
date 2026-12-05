@@ -514,7 +514,8 @@ mod tests {
         item.restore_pending = true;
         let mut login_items = shared_list(Vec::new());
         login_items.status = PlatformStartupCoverageStatus::Partial;
-        login_items.reason = Some(cachepal_legacy_platform::PlatformStartupCoverageReason::InvalidData);
+        login_items.reason =
+            Some(cachepal_legacy_platform::PlatformStartupCoverageReason::InvalidData);
         let mut sources = vec![
             login_items,
             native(&item, PlatformStartupConfiguredState::Disabled),
@@ -541,7 +542,8 @@ mod tests {
         write(&document, &[item]).unwrap();
         let mut login_items = shared_list(Vec::new());
         login_items.status = PlatformStartupCoverageStatus::Partial;
-        login_items.reason = Some(cachepal_legacy_platform::PlatformStartupCoverageReason::InvalidData);
+        login_items.reason =
+            Some(cachepal_legacy_platform::PlatformStartupCoverageReason::InvalidData);
         let mut sources = vec![login_items];
 
         merge_results_at(&document, &mut sources, true, Some(&BTreeSet::new())).unwrap();

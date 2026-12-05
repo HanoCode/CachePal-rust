@@ -138,12 +138,14 @@ function AgentCard({
   agent,
   checked,
   indeterminate,
+  detailPending,
   onToggle,
   onOpen,
 }: {
   agent: AiAgentScan;
   checked: boolean;
   indeterminate: boolean;
+  detailPending: boolean;
   onToggle: (on: boolean) => void;
   onOpen: () => void;
 }) {
@@ -157,7 +159,7 @@ function AgentCard({
         <TriStateCheckbox
           checked={checked}
           indeterminate={indeterminate}
-          disabled={selectable.length === 0}
+          disabled={detailPending || selectable.length === 0}
           onChange={() => onToggle(!(checked && !indeterminate))}
           label={tt("全选 {name} 的可清理项", { name: agent.name })}
         />
@@ -176,7 +178,9 @@ function AgentCard({
           <span className="mt-1 flex items-baseline justify-between gap-2">
             <span className="truncate text-2xs text-text-muted">{agent.homePath}</span>
             <span className="shrink-0 text-2xs text-text-muted">
-              {tt("{n} 类可清理 · 可回收 {size}", { n: selectable.length, size: formatBytes(selectableBytes) })}
+              {detailPending
+                ? tt("正在扫描缓存明细…")
+                : tt("{n} 类可清理 · 可回收 {size}", { n: selectable.length, size: formatBytes(selectableBytes) })}
             </span>
           </span>
         </span>
@@ -394,7 +398,7 @@ export function AiHubView({
   onNavigate?: (view: string, agentKey?: string, agentName?: string) => void;
 }) {
   const tt = useT();
-  const { list, loading, error, load } = useAiAgentsStore();
+  const { list, loading, detailsLoading, error, detailError, load } = useAiAgentsStore();
   const showToast = useToastStore((s) => s.show);
 
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -547,8 +551,8 @@ export function AiHubView({
   ) : null;
 
   const rescanButton = (
-    <Button variant="primary" icon={RefreshCw} size="sm" disabled={loading} onClick={() => void load()}>
-      {loading ? tt("扫描中…") : tt("重新扫描")}
+    <Button variant="primary" icon={RefreshCw} size="sm" disabled={loading || detailsLoading} onClick={() => void load()}>
+      {loading || detailsLoading ? tt("扫描中…") : tt("重新扫描")}
     </Button>
   );
 
@@ -658,8 +662,10 @@ export function AiHubView({
       title={tt("AI 工具")}
       subtitle={loading
         ? tt("正在扫描 AI 工具目录…")
-        : tt("{n} 个已安装 · 共占用 {size}", { n: installed.length, size: formatBytes(agents.reduce((a, x) => a + x.totalBytes, 0)) })}
-      actions={<>{undoButton}{(loading || installed.length > 0) && rescanButton}</>}
+        : detailsLoading
+          ? tt("已检测到 {n} 个工具，正在扫描缓存明细…", { n: installed.length })
+          : tt("{n} 个已安装 · 共占用 {size}", { n: installed.length, size: formatBytes(agents.reduce((a, x) => a + x.totalBytes, 0)) })}
+      actions={<>{undoButton}{(loading || detailsLoading || installed.length > 0) && rescanButton}</>}
       divided={false}
       footer={footer}
     >
@@ -674,7 +680,8 @@ export function AiHubView({
           />
         ) : (
           <>
-            <div className="mb-3">
+            {detailError && <div className="mb-3 text-xs text-destructive">{tt("缓存明细扫描失败：{error}", { error: detailError })}</div>}
+            {!detailsLoading && <div className="mb-3">
               <AIAnalysisCard
                 mode="items"
                 domain="ai-assets"
@@ -697,7 +704,7 @@ export function AiHubView({
                   }
                 }}
               />
-            </div>
+            </div>}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {installed.map((a) => {
                 const st = agentSelState(a);
@@ -707,6 +714,7 @@ export function AiHubView({
                     agent={a}
                     checked={st.all}
                     indeterminate={st.some && !st.all}
+                    detailPending={detailsLoading}
                     onToggle={(on) => toggleAgent(a, on)}
                     onOpen={() => setActiveKey(a.key)}
                   />

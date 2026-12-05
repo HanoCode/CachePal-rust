@@ -443,12 +443,8 @@ fn reg_query_value_with(
         args.push(value_name.to_string());
     }
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let out = crate::executil::run_cancellable(
-        "reg",
-        &refs,
-        std::time::Duration::from_secs(20),
-        cancel,
-    )?;
+    let out =
+        crate::executil::run_cancellable("reg", &refs, std::time::Duration::from_secs(20), cancel)?;
     for line in out.lines() {
         let line = line.trim();
         if let Some((k, v)) = line.split_once("    ") {

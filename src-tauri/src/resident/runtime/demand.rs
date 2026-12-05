@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 impl ResidentState {
     pub(super) fn cpu_processes_visible(&self) -> bool {
         self.panel_open.load(Ordering::Relaxed)
-            && *self.panel_page.lock().unwrap_or_else(|e| e.into_inner()) == PanelPage::Cpu
     }
 
     pub(super) fn demands(&self, warm_icons: bool) -> [Demand; 5] {
@@ -78,8 +77,7 @@ impl ResidentState {
                 || (metric == MetricId::Disk && catalogue & 2 != 0)
                 || (metric == MetricId::Gpu && catalogue & 4 != 0),
             detailed: preferences.enabled
-                && ((metric == MetricId::Memory
-                    && ((panel_open && selected == Some(metric)) || warm_icons))
+                && ((metric == MetricId::Memory && (panel_open || warm_icons))
                     || (matches!(metric, MetricId::Cpu | MetricId::Gpu | MetricId::Disk)
                         && panel_open
                         && selected == Some(metric))),

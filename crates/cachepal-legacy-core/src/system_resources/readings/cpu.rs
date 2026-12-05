@@ -118,14 +118,13 @@ impl ResourceCache {
                             | cachepal_legacy_platform::PlatformErrorCode::AccessDenied
                     )
                 });
-                let status =
-                    if result.as_ref().err().is_some_and(|e| {
-                        e.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported
-                    }) {
-                        MetricStatus::Unsupported
-                    } else {
-                        MetricStatus::Failed
-                    };
+                let status = if result.as_ref().err().is_some_and(|e| {
+                    e.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported
+                }) {
+                    MetricStatus::Unsupported
+                } else {
+                    MetricStatus::Failed
+                };
                 self.cpu_temperature_interrupted = true;
                 if invalidated {
                     self.readings.cpu_temperature = MetricReading {

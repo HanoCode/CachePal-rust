@@ -124,8 +124,8 @@ export function LargeFilesView() {
       const threshold = opts?.minMB ?? minMB;
       const nextMode = opts?.mode ?? scanMode;
       const useQuick = opts?.quick ?? false;
-      // 未选择目录时默认扫描用户的磁盘（系统盘；后端遍历期自动跳过受保护路径）。
-      const effectiveRoots = scanRoots.length > 0 ? scanRoots : ["/"];
+      // 未选择目录时默认扫描用户主目录（与界面文案一致）。
+      const effectiveRoots = scanRoots.length > 0 ? scanRoots : ["~"];
       setScanMode(nextMode);
       setRoots(scanRoots);
       void (opts?.taskPromise ?? scanLargeFiles(effectiveRoots, threshold, useQuick ? "quick" : "full")).then((taskId) => {
@@ -456,6 +456,11 @@ export function LargeFilesView() {
               {t("发现 {count} 个大于等于 {size} 的文件", { count: result!.totalCount, size: sizeLabel(minMB) })}
               <span className="ml-2 text-text-muted">· {t("共占用")} {formatBytes(result!.totalBytes)}</span>
               {result!.truncated && <span className="ml-2 text-2xs text-text-muted">（{t("仅显示前 2000 项")}）</span>}
+              {result!.scanTruncated && (
+                <span className="ml-2 text-2xs text-accent">
+                  （{t("扫描达到文件数上限，结果可能不完整")}）
+                </span>
+              )}
             </div>
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-secondary">
               <input

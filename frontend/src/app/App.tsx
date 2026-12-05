@@ -43,6 +43,7 @@ import {
   ArchiveRestore,
   ShieldCheck,
   Store,
+  MessageSquare,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useScanStore } from "@/stores/scanStore";
@@ -106,6 +107,7 @@ import { AIChatButton } from "@/components/AIChatButton";
 const SystemMaintenanceView = lazy(() => import("@/views/SystemMaintenanceView").then((m) => ({ default: m.SystemMaintenanceView })));
 const SystemOptimizationView = lazy(() => import("@/views/SystemOptimizationView").then((m) => ({ default: m.SystemOptimizationView })));
 const AiUsageView = lazy(() => import("@/views/AiUsageView").then((m) => ({ default: m.AiUsageView })));
+const AIChatView = lazy(() => import("@/views/AIChatView").then((m) => ({ default: m.AIChatView })));
 import { CommandPalette, type CommandItem } from "@/components/CommandPalette";
 import { Hint } from "@/components/Hint";
 
@@ -141,6 +143,7 @@ type View =
   | { name: "rulestore" }
   | { name: "skills" }
   | { name: "aihub" }
+  | { name: "aichat" }
   | { name: "aiusage"; agentKey?: string; agentName?: string }
   | { name: "quarantine" }
   | { name: "privacy" }
@@ -216,6 +219,7 @@ const NAV_GROUPS: NavGroup[] = [
     labelKey: "nav.group.ai",
     items: [
       { key: "aihub", labelKey: "nav.aihub", icon: Bot, view: { name: "aihub" } },
+      { key: "aichat", labelKey: "nav.aichat", icon: MessageSquare, view: { name: "aichat" } },
       { key: "skills", labelKey: "nav.skills", icon: Blocks, view: { name: "skills" } },
       { key: "quarantine", labelKey: "nav.quarantine", icon: ArchiveRestore, view: { name: "quarantine" } },
     ],
@@ -247,6 +251,12 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ key: "history", labelKey: "nav.history", icon: History, view: { name: "history" } }],
   },
 ];
+
+/** 扫描来源视图对应的菜单名；source 是清理页钻取视图，归到「清理」。 */
+function scanOriginLabelKey(view: View): string {
+  if (view.name === "source") return "nav.scan";
+  return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.view.name === view.name)?.labelKey ?? "nav.overview";
+}
 
 /** 侧边栏导航按钮：展开时显示文字，折叠时仅显示图标并在 hover 时给出提示。 */
 function SidebarAction({
@@ -349,8 +359,8 @@ function Sidebar({
   onOpenSettings,
   onOpenAbout,
   onOpenCommunity,
-  backgroundScanning,
-  backgroundScanPercent,
+  headerScanLabel,
+  headerScanPercent,
   onShowScan,
 }: {
   view: View;
@@ -361,8 +371,8 @@ function Sidebar({
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onOpenCommunity: () => void;
-  backgroundScanning?: boolean;
-  backgroundScanPercent?: number | null;
+  headerScanLabel?: string;
+  headerScanPercent?: number | null;
   onShowScan?: () => void;
 }) {
   const t = useT();
@@ -534,16 +544,19 @@ function Sidebar({
           >
             {collapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
           </ChromeButton>
-          {backgroundScanning && (
+          {headerScanLabel && (
             <button
               type="button"
               onClick={onShowScan}
-              aria-label={t("后台扫描中，点击查看进度")}
+              aria-label={`${headerScanLabel} · ${t("扫描中")}${headerScanPercent != null ? ` ${headerScanPercent}%` : ""}，点击查看进度`}
               style={{ ["--wails-draggable" as string]: "no-drag" }}
-              className="focus-ring interactive flex h-[var(--control-h)] min-w-[var(--control-h)] items-center justify-center gap-1 rounded-lg border border-border bg-surface px-2 tabular text-xs text-text-secondary hover:text-accent"
+              className="focus-ring interactive flex h-[var(--control-h)] min-w-[var(--control-h)] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2 tabular text-xs text-text-secondary hover:text-accent"
             >
               <Loader2 size={13} className="animate-spin text-accent" />
-              {backgroundScanPercent !== null && <span>{backgroundScanPercent}%</span>}
+              <span>
+                {headerScanLabel} · {t("扫描中")}
+                {headerScanPercent != null && ` ${headerScanPercent}%`}
+              </span>
             </button>
           )}
         </div>
@@ -603,7 +616,7 @@ function TopBar({
   onOpenWebsite,
   onOpenGuide,
   updateAvailable,
-  onSuggestionAction,
+  onOpenChat,
 }: {
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -613,7 +626,7 @@ function TopBar({
   onOpenWebsite: () => void;
   onOpenGuide: () => void;
   updateAvailable: boolean;
-  onSuggestionAction: (action: string, target: string) => void;
+  onOpenChat: () => void;
 }) {
   const t = useT();
   return (
@@ -627,7 +640,7 @@ function TopBar({
       </div>
       {/* 占位，把右侧按钮推到最右 */}
       <div className="flex-1" />
-      <AIChatButton onSuggestionAction={onSuggestionAction} />
+      <AIChatButton onOpenChat={onOpenChat} />
       <Hint content={t("访问官网")}><button
         type="button"
         onClick={onOpenWebsite}
@@ -725,7 +738,6 @@ export function App() {
   const loadLastScan = useScanStore((s) => s.loadLastScan);
   const scanError = useScanStore((s) => s.error);
   const clearScanError = useScanStore((s) => s.clearError);
-  const scanBackground = useScanStore((s) => s.background);
   const setScanBackground = useScanStore((s) => s.setBackground);
   // 只订阅派生出的百分比数字：订阅 progress 对象会让每次进度事件
   // 重新执行整个 App 组件树（侧栏/顶栏/当前视图全部重渲染）。
@@ -734,6 +746,40 @@ export function App() {
     if (!progress || progress.total <= 0) return null;
     return Math.min(100, Math.round((progress.done / progress.total) * 100));
   });
+  const cleanupScanning = scanState === "scanning";
+  const diskScanning = useDiskAnalysisStore((s) => s.phase === "scanning");
+  const projectsScanning = useProjectsScanStore((s) => s.phase === "scanning");
+
+  // 记录各扫描的发起菜单；只要当前菜单不是来源菜单，header 就显示扫描指示。
+  const scanOrigins = useRef<Partial<Record<"cleanup" | "disk" | "projects", { view: View; startedAt: number }>>>({});
+  const prevScanning = useRef({ cleanup: false, disk: false, projects: false });
+  useEffect(() => {
+    const active = { cleanup: cleanupScanning, disk: diskScanning, projects: projectsScanning };
+    for (const kind of ["cleanup", "disk", "projects"] as const) {
+      if (active[kind] && !prevScanning.current[kind]) scanOrigins.current[kind] = { view, startedAt: Date.now() };
+      if (!active[kind]) delete scanOrigins.current[kind];
+      prevScanning.current[kind] = active[kind];
+    }
+  }, [cleanupScanning, diskScanning, projectsScanning, view]);
+
+  const headerScan = useMemo(() => {
+    const candidates = [
+      { kind: "cleanup" as const, active: cleanupScanning, origin: scanOrigins.current.cleanup, percent: backgroundScanPercent },
+      { kind: "disk" as const, active: diskScanning, origin: scanOrigins.current.disk, percent: null },
+      { kind: "projects" as const, active: projectsScanning, origin: scanOrigins.current.projects, percent: null },
+    ]
+      .filter((c) => c.active && c.origin && view.name !== c.origin.view.name)
+      .sort((a, b) => (b.origin?.startedAt ?? 0) - (a.origin?.startedAt ?? 0));
+    const first = candidates[0];
+    if (!first?.origin) return null;
+    return {
+      kind: first.kind,
+      origin: first.origin.view,
+      labelKey: scanOriginLabelKey(first.origin.view),
+      percent: first.percent,
+    };
+  }, [cleanupScanning, diskScanning, projectsScanning, view, backgroundScanPercent]);
+
   const permissionPrompt = useScanStore((s) => s.permissionPrompt);
   const permissionPaths = useScanStore((s) => s.permissionPaths);
   const dismissPermissionPrompt = useScanStore((s) => s.dismissPermissionPrompt);
@@ -952,6 +998,7 @@ export function App() {
             }
           />
         );
+      case "aichat": return <AIChatView />;
       case "quarantine": return <QuarantineView />;
       case "privacy": return <PrivacyView />;
       case "optimization": return <SystemOptimizationView />;
@@ -1160,11 +1207,12 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
         onOpenCommunity={() => setCommunityOpen(true)}
-        backgroundScanning={scanState === "scanning" && scanBackground && view.name !== "dashboard"}
-        backgroundScanPercent={backgroundScanPercent}
+        headerScanLabel={headerScan ? tHook(headerScan.labelKey) : undefined}
+        headerScanPercent={headerScan?.percent ?? null}
         onShowScan={() => {
-          setView({ name: "dashboard" });
-          setScanBackground(false);
+          if (!headerScan) return;
+          setView(headerScan.origin);
+          if (headerScan.kind === "cleanup") setScanBackground(false);
         }}
       />
 
@@ -1178,33 +1226,7 @@ export function App() {
           onOpenWebsite={() => openExternal(OFFICIAL_SITE_URL)}
           onOpenGuide={() => setGuideOpen(true)}
           updateAvailable={updateAvailable}
-          onSuggestionAction={(action, target) => {
-            if (action === "run_scan") {
-              setView({ name: "dashboard" });
-              void startScan();
-              return;
-            }
-            if (action === "navigate_to") {
-              const viewByName: Record<string, View> = {
-                dashboard: { name: "dashboard" },
-                startup: { name: "startup" },
-                process: { name: "process" },
-                privacy: { name: "privacy" },
-                largefiles: { name: "largefiles" },
-                disk: { name: "disk" },
-                uninstall: { name: "uninstall" },
-                history: { name: "history" },
-                optimization: { name: "optimization" },
-                maintenance: { name: "maintenance" },
-                aihub: { name: "aihub" },
-              };
-              setView(viewByName[target] ?? { name: "dashboard" });
-              return;
-            }
-            if (action === "apply_optimization") {
-              setView({ name: "optimization" });
-            }
-          }}
+          onOpenChat={() => setView({ name: "aichat" })}
         />
 
         <PageShell

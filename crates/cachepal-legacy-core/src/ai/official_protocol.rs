@@ -3,7 +3,12 @@ use super::AiError;
 use reqwest::header::HeaderMap;
 
 pub(super) fn response_error(headers: &HeaderMap) -> Option<AiError> {
-    error_code(headers.get("x-cachepal-legacy-ai-error-code")?.to_str().ok()?)
+    error_code(
+        headers
+            .get("x-cachepal-legacy-ai-error-code")?
+            .to_str()
+            .ok()?,
+    )
 }
 
 pub(super) fn error_code(code: &str) -> Option<AiError> {

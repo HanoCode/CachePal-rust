@@ -155,7 +155,8 @@ mod tests {
                 used_bytes: used,
                 free_bytes: 100 - used,
                 swap_used_bytes: 0,
-                pressure: cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
+                pressure:
+                    cachepal_legacy_platform::system_resources::memory::MemoryPressure::Unsupported,
                 process_memory_kind:
                     cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
                 processes: None,

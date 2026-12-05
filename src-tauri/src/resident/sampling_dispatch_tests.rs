@@ -110,13 +110,15 @@ fn resume_rejects_old_results_and_waits_for_the_old_native_query_to_exit() {
     };
     workers.resume();
     workers.dispatch(&demands, &mut cache, 0);
-    assert!(receivers
-        .iter()
-        .find(|(task, _)| *task == Task::Cpu)
-        .unwrap()
-        .1
-        .try_recv()
-        .is_err());
+    assert!(
+        receivers
+            .iter()
+            .find(|(task, _)| *task == Task::Cpu)
+            .unwrap()
+            .1
+            .try_recv()
+            .is_err()
+    );
     assert!(!workers.accept(&completion(Task::Cpu, generation), &demands, &mut cache, 0));
     workers.dispatch(&demands, &mut cache, 0);
     let Request::Sample {
@@ -184,13 +186,15 @@ fn battery_preparation_stays_slow_and_opening_power_requests_a_live_observation(
         0
     ));
     workers.dispatch(&demands, &mut cache, 29999);
-    assert!(receivers
-        .iter()
-        .find(|(task, _)| *task == Task::Battery)
-        .unwrap()
-        .1
-        .try_recv()
-        .is_err());
+    assert!(
+        receivers
+            .iter()
+            .find(|(task, _)| *task == Task::Battery)
+            .unwrap()
+            .1
+            .try_recv()
+            .is_err()
+    );
     demands[0].battery = true;
     workers.dispatch(&demands, &mut cache, 29999);
     let Request::Sample { generation, .. } = receive(&receivers, Task::Battery) else {

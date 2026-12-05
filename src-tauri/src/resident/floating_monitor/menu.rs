@@ -1,10 +1,10 @@
 //! Native menus stay outside the compact WebView bounds and remain keyboard accessible.
-use super::{menu_preferences, window, LABEL};
+use super::{LABEL, menu_preferences, window};
 use crate::resident::{preference_schema::FloatingLayout, preferences, runtime::ResidentState};
 use std::sync::Arc;
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     Manager,
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
 };
 
 pub fn install(window: &tauri::WebviewWindow) {

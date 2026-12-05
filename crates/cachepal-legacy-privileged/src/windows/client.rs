@@ -1,6 +1,8 @@
 //! Bounded ordinary-user client with SCM and native pipe-server authentication.
 use super::{deployment, security};
-use cachepal_legacy_privileged_protocol::{self as protocol, Operation, Request, Response, SERVICE_NAME};
+use cachepal_legacy_privileged_protocol::{
+    self as protocol, Operation, Request, Response, SERVICE_NAME,
+};
 use std::{
     io,
     mem::size_of,

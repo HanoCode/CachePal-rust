@@ -448,7 +448,9 @@ mod tests {
     #[test]
     fn source_failure_requires_two_fresh_observations_after_recovery() {
         struct Source(
-            std::collections::VecDeque<cachepal_legacy_platform::PlatformResult<ProcessCpuSnapshot>>,
+            std::collections::VecDeque<
+                cachepal_legacy_platform::PlatformResult<ProcessCpuSnapshot>,
+            >,
         );
         impl ProcessCpuSource for Source {
             fn sample(&mut self) -> cachepal_legacy_platform::PlatformResult<ProcessCpuSnapshot> {
@@ -497,10 +499,11 @@ mod tests {
             })
             .expect("workload should be ranked");
         let busy_percent = own.used_percent;
-        let cores = cachepal_legacy_platform::system_resources::process_cpu::ProcessCpuSampler::default()
-            .sample()
-            .unwrap()
-            .logical_cpu_count;
+        let cores =
+            cachepal_legacy_platform::system_resources::process_cpu::ProcessCpuSampler::default()
+                .sample()
+                .unwrap()
+                .logical_cpu_count;
         assert!(
             busy_percent
                 * if busy.usage_scale == CpuUsageScale::SingleCore {

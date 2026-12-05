@@ -7,11 +7,15 @@ use cachepal_core::safety::Policy;
 use cachepal_core::scan::{self, CancelToken, Plan, Progress, ProgressFn};
 use cachepal_core::trash::{self, Trash};
 use serde_json::{Value, json};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// 事件：由 Tauri 层注入 emit 回调，把 core 进度转成 typed 事件。
 pub type EmitFn = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// 选择键分隔符，与前端 `selectionKeys.ts` 一致。
+const CHILD_KEY_SEP: char = '\u{001f}';
 
 /// 主扫描取消句柄放在 Engine 锁之外。
 /// 扫描期间 Engine 会被长时间持有；取消命令必须能不拿这把锁直接置位。
@@ -37,6 +41,63 @@ pub fn request_scan_cancel() -> bool {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .cancel();
     true
+}
+
+/// 扫描进度与结果的共享快照。
+///
+/// **为什么独立于 Engine 锁**：`do_scan` 全程持有 `&mut Engine`（分派入口是
+/// `engine().lock()`），一次全量扫描可以持续数十秒到数分钟。这期间任何需要
+/// Engine 的调用——`TaskService.Overview`、`Disk`、`LastScan`、`ScanProgress`、
+/// `StartupService.List`——都会阻塞在锁上，表现为「扫描时切到别的页面全部转圈」。
+///
+/// 进度与结果都是「读多写少、且读者不应被写者阻塞」的数据，因此放进独立的
+/// `RwLock`：扫描线程只在开始和结束时短暂持写锁，读者随时可读。
+/// 取消令牌同理（见 `SCAN_CANCEL`）。
+#[derive(Default)]
+struct ScanSnapshot {
+    /// 扫描进度：托盘与状态栏按它显示「扫描中」。
+    progress: (bool, i64, i64),
+    /// 最近一次成功扫描的计划。清理与统计读它。
+    plan: Option<Arc<Plan>>,
+    /// 最近一次成功扫描的摘要 DTO。前端 LastScan 读它。
+    summary: Option<Arc<Value>>,
+}
+
+static SCAN_SNAPSHOT: OnceLock<RwLock<ScanSnapshot>> = OnceLock::new();
+
+fn scan_snapshot() -> &'static RwLock<ScanSnapshot> {
+    SCAN_SNAPSHOT.get_or_init(|| RwLock::new(ScanSnapshot::default()))
+}
+
+/// 读取快照。锁毒化时退回内部值而不是 panic：
+/// 扫描线程 panic 不应让只读查询整体失效。
+fn read_snapshot() -> std::sync::RwLockReadGuard<'static, ScanSnapshot> {
+    scan_snapshot()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write_snapshot() -> std::sync::RwLockWriteGuard<'static, ScanSnapshot> {
+    scan_snapshot()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// 不拿 Engine 锁读取扫描进度。
+///
+/// 供分派层在 `engine().lock()` 之前调用，使扫描期间的进度查询立即返回。
+pub fn scan_progress_snapshot() -> (bool, i64, i64) {
+    read_snapshot().progress
+}
+
+/// 不拿 Engine 锁读取最近一次扫描摘要。
+pub fn last_scan_summary() -> Option<Arc<Value>> {
+    read_snapshot().summary.clone()
+}
+
+/// 不拿 Engine 锁读取最近一次扫描计划。
+pub fn last_scan_plan() -> Option<Arc<Plan>> {
+    read_snapshot().plan.clone()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,8 +129,6 @@ struct Settings {
 pub struct Engine {
     pub registry: Registry,
     settings: Settings,
-    last_plan: Option<Plan>,
-    last_summary: Option<Value>,
     history: Vec<Value>,
     scan_history: Vec<Value>,
     ledger: Ledger,
@@ -78,8 +137,6 @@ pub struct Engine {
     emit: Option<EmitFn>,
     app_version: String,
     disk_enabled: bool,
-    /// 扫描进度快照：托盘与状态栏按它显示「扫描中」。
-    scan_progress: (bool, i64, i64),
 }
 
 impl std::fmt::Debug for Engine {
@@ -100,8 +157,6 @@ impl Engine {
         Self {
             registry: rule::builtin_registry(),
             settings: Settings::default(),
-            last_plan: None,
-            last_summary: None,
             history: Vec::new(),
             scan_history: Vec::new(),
             ledger: Ledger::load(&ledger_path()),
@@ -110,7 +165,6 @@ impl Engine {
             emit: None,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             disk_enabled: true,
-            scan_progress: (false, 0, 0),
         }
     }
 
@@ -119,8 +173,11 @@ impl Engine {
     }
 
     /// 最近一次扫描计划（只读克隆）；尚未扫描过返回 None。
-    pub fn last_plan(&self) -> Option<Plan> {
-        self.last_plan.clone()
+    ///
+    /// 从共享快照读取，不依赖 Engine 锁。`Arc` 让调用方拿到的是不可变快照：
+    /// 后续扫描写入新计划不会影响已取出的引用。
+    pub fn last_plan(&self) -> Option<Arc<Plan>> {
+        last_scan_plan()
     }
 
     /// 设置保存后同步扫描相关参数，使下次 Scan 立即生效（对齐 Go TaskService）。
@@ -292,7 +349,8 @@ impl Engine {
         let cancel = reset_scan_cancel();
         self.cancel = cancel.clone();
         let emit = self.emit.clone();
-        self.scan_progress = (true, 0, 0);
+        // 进度写共享快照：扫描期间只读查询不需要 Engine 锁。
+        write_snapshot().progress = (true, 0, 0);
         let progress: Option<Box<ProgressFn>> = emit.map(|e| -> Box<ProgressFn> {
             Box::new(move |p: Progress| {
                 e(
@@ -344,17 +402,23 @@ impl Engine {
             &cancel,
             progress.as_deref(),
         );
-        self.scan_progress = match progress_sink.lock() {
+        let final_progress = match progress_sink.lock() {
             Ok(s) => (false, s.1, s.2),
             Err(_) => (false, 0, 0),
         };
+        // 扫描结束（无论成功或取消）都要让「扫描中」标志复位，
+        // 否则托盘会一直显示扫描中。
+        write_snapshot().progress = final_progress;
         if cancelled {
             return json!({ "cancelled": true });
         }
         let disk = self.disk_dto(plan.total_bytes);
         let summary = self.summary_from_plan(&plan, disk);
-        self.last_plan = Some(plan);
-        self.last_summary = Some(summary.clone());
+        {
+            let mut snapshot = write_snapshot();
+            snapshot.plan = Some(Arc::new(plan));
+            snapshot.summary = Some(Arc::new(summary.clone()));
+        }
         self.scan_history.push(json!({
             "startedAt": now(),
             "durationMs": 0,
@@ -391,8 +455,10 @@ impl Engine {
             }
         });
         let opts = parse_clean_options(args.get(1));
-        let plan = match &self.last_plan {
-            Some(p) => p.clone(),
+        // 从共享快照取计划。清理是低频操作，这里克隆一次 Plan 换取
+        // 「清理期间不持有快照锁」，避免阻塞并发的只读查询。
+        let plan = match last_scan_plan() {
+            Some(p) => (*p).clone(),
             None => {
                 return json!({
                     "taskId": clean::task_id(),
@@ -406,15 +472,8 @@ impl Engine {
                 });
             }
         };
-        let selected: Vec<_> = plan
-            .candidates
-            .into_iter()
-            .filter(|c| {
-                ids.as_ref()
-                    .map(|set| set.contains(&c.rule_id))
-                    .unwrap_or(c.selected)
-            })
-            .collect();
+        let policy = self.policy();
+        let selected = select_candidates(plan, ids, &policy);
         let method = if self
             .settings
             .default_method
@@ -434,14 +493,7 @@ impl Engine {
                 }),
             );
         }
-        let outcomes = clean::execute(
-            &selected,
-            &opts,
-            method,
-            false,
-            &self.policy(),
-            self.bins.as_ref(),
-        );
+        let outcomes = clean::execute(&selected, &opts, method, false, &policy, self.bins.as_ref());
         if let Some(emit) = &self.emit {
             for (i, r) in outcomes.iter().enumerate() {
                 emit(
@@ -496,7 +548,11 @@ impl Engine {
             "source": "clean",
         }));
         // 清理后计划失效，下次 Scan 重新测量。
-        self.last_plan = None;
+        {
+            let mut snapshot = write_snapshot();
+            snapshot.plan = None;
+            snapshot.summary = None;
+        }
         result
     }
 
@@ -532,9 +588,16 @@ impl Engine {
             }
             // 只读恢复：无缓存时返回 null。此前这里会同步 do_scan()，
             // 首次启动即全量扫描并长期持有 engine 锁，阻塞 Overview/Disk/Process 等调用。
-            "TaskService.LastScan" => Some(self.last_summary.clone().unwrap_or(Value::Null)),
+            //
+            // 现在从共享快照读，不依赖 Engine 锁——扫描进行中也能立即返回
+            // 上一次的结果（而非阻塞到扫描结束）。
+            "TaskService.LastScan" => Some(
+                last_scan_summary()
+                    .map(|summary| (*summary).clone())
+                    .unwrap_or(Value::Null),
+            ),
             "TaskService.ScanProgress" => {
-                let (active, done, total) = self.scan_progress;
+                let (active, done, total) = scan_progress_snapshot();
                 Some(json!({"active": active, "done": done, "total": total}))
             }
             "TaskService.CancelScan" => {
@@ -574,7 +637,7 @@ impl Engine {
             }
             "TaskService.Disk" => {
                 let reclaimable = self
-                    .last_plan
+                    .last_plan()
                     .as_ref()
                     .map(|p| {
                         p.candidates
@@ -683,7 +746,9 @@ impl Engine {
                     backup_dir,
                 ))
             }
-            "RegistryService.CancelScan" => Some(json!(crate::sysmaint::request_cancel("registry"))),
+            "RegistryService.CancelScan" => {
+                Some(json!(crate::sysmaint::request_cancel("registry")))
+            }
             "ContextMenuService.Scan" => {
                 Some(crate::sysmaint::context_menu_scan(&self.settings.sysmaint))
             }
@@ -834,18 +899,29 @@ impl Engine {
         json!(rules)
     }
 
-    fn list_children(&self, args: &[Value]) -> Value {
-        let rule_id = args.first().and_then(Value::as_str).unwrap_or_default();
-        let dir = args
-            .get(1)
-            .and_then(Value::as_str)
-            .map(PathBuf::from)
-            .unwrap_or_default();
+    /// 子项列表的根：优先用本次扫描发现的真实路径（discover 规则没有静态 paths），
+    /// 未扫描时再回退到规则声明的路径。
+    fn child_roots(&self, rule_id: &str, policy: &Policy) -> Vec<PathBuf> {
+        let usable = |p: &PathBuf| p.is_dir() && policy.check(p).is_ok();
+        if let Some(candidate) = self
+            .last_plan()
+            .as_ref()
+            .and_then(|p| p.candidates.iter().find(|c| c.rule_id == rule_id))
+        {
+            let roots: Vec<PathBuf> = candidate
+                .paths
+                .iter()
+                .map(PathBuf::from)
+                .filter(usable)
+                .collect();
+            if !roots.is_empty() {
+                return roots;
+            }
+        }
         let Some(rule) = self.registry.rules.iter().find(|r| r.id == rule_id) else {
-            return json!([]);
+            return Vec::new();
         };
-        let roots: Vec<PathBuf> = rule
-            .paths
+        rule.paths
             .iter()
             .filter_map(|raw| {
                 let p = if raw == "~" {
@@ -857,39 +933,78 @@ impl Engine {
                 };
                 p.exists().then_some(p)
             })
-            .collect();
-        let root = if dir.as_os_str().is_empty() {
-            roots.first().cloned().unwrap_or_default()
-        } else {
-            dir
-        };
-        if root.as_os_str().is_empty()
-            || self.policy().check(&root).is_err()
-            || (!roots.iter().any(|p| root == *p || root.starts_with(p)))
-        {
-            return json!([]);
-        }
+            .filter(usable)
+            .collect()
+    }
+
+    fn list_children(&self, args: &[Value]) -> Value {
+        let rule_id = args.first().and_then(Value::as_str).unwrap_or_default();
+        let dir = args
+            .get(1)
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .unwrap_or_default();
         let offset = args.get(2).and_then(Value::as_u64).unwrap_or(0) as usize;
         let limit = args
             .get(3)
             .and_then(Value::as_u64)
             .unwrap_or(200)
             .clamp(1, 2000) as usize;
-        let children = scan::list_children(&self.policy(), &root, offset, limit);
-        json!(children.into_iter().map(|c| json!({
-            "key": format!("{}::{}", rule_id, c.path), "ruleId": rule_id, "path": c.path,
-            "name": c.name, "isDir": c.is_dir, "sizeBytes": c.size_bytes, "itemCount": c.item_count,
-        })).collect::<Vec<_>>())
+        let policy = self.policy();
+        let roots = self.child_roots(rule_id, &policy);
+        if roots.is_empty() {
+            return json!([]);
+        }
+        let dirs = if dir.as_os_str().is_empty() {
+            roots
+        } else {
+            let within = roots.iter().any(|p| dir == *p || dir.starts_with(p));
+            if !within
+                || !dir.is_dir()
+                || policy.check(&dir).is_err()
+                || std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink())
+            {
+                return json!([]);
+            }
+            vec![dir]
+        };
+        // 一条规则可能对应多个发现目录（例如多个项目的 target/），逐根列出再合并。
+        let mut children = Vec::new();
+        for d in dirs {
+            children.extend(scan::list_children(
+                &policy,
+                &d,
+                0,
+                offset.saturating_add(limit).min(2000),
+            ));
+        }
+        children.sort_by(|a, b| {
+            b.size_bytes
+                .cmp(&a.size_bytes)
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        json!(children
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|c| json!({
+                "key": format!("{}{}{}", rule_id, CHILD_KEY_SEP, c.path),
+                "ruleId": rule_id, "path": c.path,
+                "name": c.name, "isDir": c.is_dir, "sizeBytes": c.size_bytes, "itemCount": c.item_count,
+            }))
+            .collect::<Vec<_>>())
     }
 
     fn rule_stats(&self) -> Value {
+        // 绑定到局部变量：快照是 Arc，引用它的闭包不能借用临时值。
+        let plan_snapshot = last_scan_plan();
         let rules: Vec<Value> = self
             .registry
             .rules
             .iter()
             .map(|r| {
-                let measured = self
-                    .last_plan
+                let measured = plan_snapshot
                     .as_ref()
                     .and_then(|p| p.measured.iter().find(|m| m.rule_id == r.id));
                 json!({
@@ -912,7 +1027,7 @@ impl Engine {
     }
 
     fn agents(&self) -> Value {
-        let plan = match &self.last_plan {
+        let plan = match last_scan_plan() {
             Some(p) => p,
             None => return json!([]),
         };
@@ -948,8 +1063,10 @@ impl Engine {
     }
 
     fn overview(&self) -> Value {
-        let reclaimable = self
-            .last_plan
+        // 一次性取快照，避免同一请求里重复加锁。
+        let plan_snapshot = last_scan_plan();
+        let summary_snapshot = last_scan_summary();
+        let reclaimable = plan_snapshot
             .as_ref()
             .map(|p| {
                 p.candidates
@@ -959,8 +1076,7 @@ impl Engine {
                     .sum::<i64>()
             })
             .unwrap_or(0);
-        let item_count = self
-            .last_plan
+        let item_count = plan_snapshot
             .as_ref()
             .map(|p| p.candidates.len() as i64)
             .unwrap_or(0);
@@ -1015,8 +1131,8 @@ impl Engine {
             },
             "cleanup": {
                 "reclaimableBytes": reclaimable,
-                "scannedAt": self.last_summary.as_ref().and_then(|s| s.get("scannedAt")).cloned().unwrap_or(json!(null)),
-                "sourceCount": self.last_plan.as_ref().map(|p| p.candidates.len() as i64).unwrap_or(0),
+                "scannedAt": summary_snapshot.as_ref().and_then(|s| s.get("scannedAt")).cloned().unwrap_or(json!(null)),
+                "sourceCount": plan_snapshot.as_ref().map(|p| p.candidates.len() as i64).unwrap_or(0),
                 "itemCount": item_count,
             },
             "disk": disk,
@@ -1929,6 +2045,67 @@ fn ledger_path() -> PathBuf {
         .join("undo-ledger.json")
 }
 
+/// 从选择键生成实际清理候选：整条规则 ID 直接用原候选；子项键只接受
+/// 落在候选根内的路径，并替换执行集合，保留原候选的风险与确认语义。
+fn select_candidates(
+    plan: Plan,
+    ids: Option<Vec<String>>,
+    policy: &Policy,
+) -> Vec<cachepal_core::scan::Candidate> {
+    let Some(ids) = ids else {
+        return plan.candidates.into_iter().filter(|c| c.selected).collect();
+    };
+    let mut whole = HashSet::new();
+    let mut children: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for id in ids {
+        if let Some((rule_id, path)) = id.split_once(CHILD_KEY_SEP) {
+            if !path.is_empty() {
+                children
+                    .entry(rule_id.to_string())
+                    .or_default()
+                    .push(PathBuf::from(path));
+            }
+        } else {
+            whole.insert(id);
+        }
+    }
+    plan.candidates
+        .into_iter()
+        .filter_map(|c| {
+            if whole.contains(&c.rule_id) {
+                return Some(c);
+            }
+            let paths = children.get(&c.rule_id)?;
+            let valid: Vec<String> = paths
+                .iter()
+                .filter(|p| {
+                    c.paths.iter().any(|root| {
+                        let root = Path::new(root);
+                        p.as_path() == root || p.starts_with(root)
+                    }) && policy.check(p).is_ok()
+                })
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            if valid.is_empty() {
+                return None;
+            }
+            let mut child = c;
+            child.execute_paths = valid;
+            child.execution_paths_authoritative = true;
+            // 身份校验按 execute_paths 下标配对，替换集合后必须清空。
+            child.identities.clear();
+            child.size_bytes = child
+                .execute_paths
+                .iter()
+                .filter_map(|p| std::fs::symlink_metadata(Path::new(p)).ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len() as i64)
+                .sum();
+            Some(child)
+        })
+        .collect()
+}
+
 fn parse_clean_options(value: Option<&Value>) -> CleanOptions {
     match value {
         Some(Value::Object(map)) => serde_json::from_value(Value::Object(map.clone()))
@@ -1978,6 +2155,100 @@ mod tests {
         assert_eq!(risk_str(Risk::Safe), "safe");
         assert_eq!(kind_str(cachepal_core::rule::Kind::Session), "session");
     }
+
+    fn fixture_candidate(root: &Path) -> cachepal_core::scan::Candidate {
+        let root_s = root.to_string_lossy().into_owned();
+        cachepal_core::scan::Candidate {
+            rule_id: "test-child".into(),
+            name: "测试子项".into(),
+            risk: Risk::Safe,
+            kind: cachepal_core::rule::Kind::Cache,
+            category: "test".into(),
+            vendor: "test".into(),
+            paths: vec![root_s.clone()],
+            execute_paths: vec![root_s],
+            execution_paths_authoritative: true,
+            path_mode: cachepal_core::rule::PathMode::Whole,
+            command: vec![],
+            size_bytes: 8,
+            item_count: 2,
+            regenerable: true,
+            impact: String::new(),
+            impact_warning: String::new(),
+            selectable: true,
+            selected: false,
+            needs_review: false,
+            path_sizes: vec![],
+            guide: vec![],
+            no_path_delete: false,
+            min_age_days: 0,
+            hook: String::new(),
+            identities: vec![],
+        }
+    }
+
+    #[test]
+    fn child_roots_come_from_scan_discovery_and_keys_use_front_end_separator() {
+        let root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/cp-child-list-test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("a.bin"), vec![1u8; 8]).unwrap();
+        std::fs::write(root.join("nested/b.bin"), vec![2u8; 4]).unwrap();
+
+        let mut e = Engine::new();
+        // last_plan 已迁到共享快照（见 ScanSnapshot），测试直接写快照注入夹具。
+        write_snapshot().plan = Some(Arc::new(Plan {
+            candidates: vec![fixture_candidate(&root)],
+            ..Default::default()
+        }));
+        let value = e.list_children(&[json!("test-child"), json!(""), json!(0), json!(200)]);
+        let list = value.as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        let keys: Vec<&str> = list.iter().map(|v| v["key"].as_str().unwrap()).collect();
+        assert!(keys.iter().all(|k| k.starts_with("test-child\u{001f}")));
+        assert!(keys.iter().any(|k| k.ends_with("/a.bin")));
+
+        // 快照是进程级共享的，测试结束必须清空，否则会污染并行运行的其它测试。
+        write_snapshot().plan = None;
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn child_selection_only_keeps_paths_inside_scanned_root() {
+        let root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/cp-child-select-test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        let keep = root.join("nested/keep.bin");
+        std::fs::write(&keep, vec![1u8; 8]).unwrap();
+        let outside = root.with_file_name("cp-child-select-outside.bin");
+        std::fs::write(&outside, vec![2u8; 8]).unwrap();
+
+        let e = Engine::new();
+        let policy = e.policy();
+        let plan = Plan {
+            candidates: vec![fixture_candidate(&root)],
+            ..Default::default()
+        };
+        let selected = select_candidates(
+            plan,
+            Some(vec![
+                format!("test-child\u{001f}{}", keep.display()),
+                format!("test-child\u{001f}{}", outside.display()),
+            ]),
+            &policy,
+        );
+        assert_eq!(selected.len(), 1);
+        assert_eq!(
+            selected[0].execute_paths,
+            vec![keep.to_string_lossy().into_owned()]
+        );
+        assert!(selected[0].identities.is_empty());
+
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_file(&outside).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -1989,8 +2260,17 @@ mod integration_tests {
     #[test]
     fn last_scan_without_cache_does_not_scan() {
         let mut e = Engine::new();
-        assert_eq!(e.dispatch("TaskService.LastScan", vec![]), Some(Value::Null));
-        assert!(e.last_summary.is_none());
+        // 快照是进程级共享的，先清空以免其它测试的扫描结果污染断言。
+        {
+            let mut snapshot = write_snapshot();
+            snapshot.plan = None;
+            snapshot.summary = None;
+        }
+        assert_eq!(
+            e.dispatch("TaskService.LastScan", vec![]),
+            Some(Value::Null)
+        );
+        assert!(last_scan_summary().is_none());
     }
 
     /// 端到端：真实扫描临时目录 → 清理（trash）→ 撤销，验证链路完整。

@@ -1,7 +1,7 @@
 //! Native Windows visibility and foreground-fullscreen detection.
 
 pub(super) fn set_visible(window: &tauri::WebviewWindow, visible: bool) -> tauri::Result<()> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
     // Tao's Show activates a previously hidden window even with focused(false).
     // Own both visibility transitions here: its cached visibility stays hidden,
     // so Tao's Hide would otherwise skip hiding a natively shown monitor.
@@ -21,8 +21,8 @@ pub(super) fn fullscreen(window: &tauri::WebviewWindow) -> bool {
     use windows_sys::Win32::{
         Foundation::RECT,
         UI::WindowsAndMessaging::{
-            GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-            GetWindowThreadProcessId, GWL_STYLE, WS_CAPTION, WS_MAXIMIZE, WS_THICKFRAME,
+            GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+            GetWindowThreadProcessId, WS_CAPTION, WS_MAXIMIZE, WS_THICKFRAME,
         },
     };
     unsafe {

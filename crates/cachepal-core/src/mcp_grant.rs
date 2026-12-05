@@ -200,12 +200,7 @@ pub fn write_grant(
     max_bytes: i64,
     ttl_hours: i32,
 ) -> Result<String, String> {
-    write_grant_to_path(
-        &grant_path(home),
-        rule_allowlist,
-        max_bytes,
-        ttl_hours,
-    )
+    write_grant_to_path(&grant_path(home), rule_allowlist, max_bytes, ttl_hours)
 }
 
 fn write_grant_to_path(
@@ -335,11 +330,8 @@ mod tests {
     #[test]
     fn missing_grant_is_not_authorized() {
         let temp = tempfile::tempdir().unwrap();
-        let (grant, ok, reason) = load_grant_from_path(
-            &temp.path().join("missing.json"),
-            None,
-            true,
-        );
+        let (grant, ok, reason) =
+            load_grant_from_path(&temp.path().join("missing.json"), None, true);
         assert!(!ok);
         assert!(!grant.enabled);
         assert!(reason.contains("未开启"));

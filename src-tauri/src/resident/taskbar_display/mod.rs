@@ -68,8 +68,8 @@ pub enum DisplayStatus {
 use super::tray_display::display_entry::DisplayEntry;
 #[cfg(windows)]
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 #[cfg(windows)]
@@ -141,12 +141,15 @@ pub fn update(
 ) -> bool {
     use tauri::Manager;
     let service = app.state::<Arc<Service>>();
-    let requested = preferences.enabled
-        && preferences.windows_display_mode
-            != super::preference_schema::WindowsDisplayMode::Floating
-        && !entries.is_empty();
+    // The taskbar host is a logo launcher only. All live metrics belong in the
+    // resident panel, so do not feed metric entries to the native renderer.
+    let requested = preferences.enabled && preferences.effective_icon();
     *service.model.lock().unwrap_or_else(|e| e.into_inner()) = Model {
-        entries: entries.to_vec(),
+        entries: entries
+            .iter()
+            .filter(|entry| entry.id == super::tray_display::display_entry::DisplayId::App)
+            .cloned()
+            .collect(),
         locale: locale.into(),
         position: preferences.taskbar_position,
         monitor: preferences.taskbar_monitor.clone(),

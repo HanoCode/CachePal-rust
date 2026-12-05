@@ -42,8 +42,7 @@ function lockedToast(item: CacheItem) {
 
 /**
  * 明细页：每个规则展开后，由后端只读列出路径下的一层文件和文件夹。
- * 文件夹可逐级点击展开直到具体文件；只有具体文件可勾选，文件夹仅导航。
- * 点击名称打开右侧详情抽屉，点击卡片展开/收起子项列表。
+ * 文件夹可逐级点击展开，也可单独勾选；点击名称打开详情抽屉，点击卡片展开/收起子项列表。
  */
 export function SourceDetail({
   source,
@@ -134,10 +133,10 @@ export function SourceDetail({
   // 文件是否显示为选中：整条选中时其下文件也视为选中。
   const childOn = useCallback((item: CacheItem, c: ChildEntry) => selected.has(item.id) || selected.has(c.key), [selected]);
 
-  // 只勾选具体文件；siblingKeys 为同层全部文件，用于整条选中时的拆分。
+  // 文件和文件夹都可单独勾选；siblingKeys 为同层全部子项，用于整条选中时的拆分。
   const toggleChild = useCallback((item: CacheItem, dirPath: string, c: ChildEntry) => {
     const list = dirLists[dirCacheKey(item.id, dirPath)] ?? [];
-    const siblingKeys = list.filter((x) => !x.isDir).map((x) => x.key);
+    const siblingKeys = list.map((x) => x.key);
     setChildChecked(item.id, siblingKeys, c.key, !childOn(item, c));
   }, [dirLists, setChildChecked, childOn]);
 
@@ -468,8 +467,6 @@ function ChildRows({
                 >
                   <Lock size={10} className="text-text-muted" aria-hidden="true" />
                 </button></Hint>
-              ) : c.isDir ? (
-                <span className="h-4 w-4 shrink-0" aria-hidden="true" />
               ) : (
                 <TriStateCheckbox
                   checked={childOn(item, c)}

@@ -30,7 +30,10 @@ pub fn warm(app: &tauri::AppHandle, summary: &ProcessMemorySummary) {
     let result = NativeFileIconService::load(requests, cache);
     log::info!(
         "resident_icons_warmed requested={requested} assets={} cache_hits={} system_lookups={} elapsed_ms={}",
-        result.assets.len(), result.cache_hits, result.system_lookups, started.elapsed().as_millis()
+        result.assets.len(),
+        result.cache_hits,
+        result.system_lookups,
+        started.elapsed().as_millis()
     );
 }
 
@@ -66,7 +69,8 @@ mod tests {
     #[test]
     fn prewarming_matches_row_icon_identities_and_skips_missing_paths() {
         let summary = ProcessMemorySummary {
-            usage_kind: cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
+            usage_kind:
+                cachepal_legacy_platform::system_resources::memory::ProcessMemoryKind::native(),
             applications: [
                 (Some("/Editor.app"), true),
                 (Some("/editor.exe"), false),

@@ -113,15 +113,27 @@ fn headers(
         body,
     } = request;
     let fields = [
-        ("x-cachepal-legacy-install-id", metadata.install_id.as_str(), 64),
-        ("x-cachepal-legacy-app-version", metadata.app_version.as_str(), 64),
+        (
+            "x-cachepal-legacy-install-id",
+            metadata.install_id.as_str(),
+            64,
+        ),
+        (
+            "x-cachepal-legacy-app-version",
+            metadata.app_version.as_str(),
+            64,
+        ),
         ("x-cachepal-legacy-locale", metadata.locale.as_str(), 32),
         (
             "x-cachepal-legacy-distribution",
             metadata.distribution.as_str(),
             32,
         ),
-        ("x-cachepal-legacy-os-version", metadata.os_version.as_str(), 64),
+        (
+            "x-cachepal-legacy-os-version",
+            metadata.os_version.as_str(),
+            64,
+        ),
         ("x-cachepal-legacy-timezone", metadata.timezone.as_str(), 64),
         ("x-request-id", id, 64),
         ("x-cachepal-legacy-key-id", key_id, 32),

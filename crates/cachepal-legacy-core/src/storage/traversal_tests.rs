@@ -1104,10 +1104,8 @@ fn isolated_analysis_scans_only_requested_root() {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "CachePal-Analysis-{}-{unique}",
-        std::process::id()
-    ));
+    let root =
+        std::env::temp_dir().join(format!("CachePal-Analysis-{}-{unique}", std::process::id()));
     let _sandbox_cleanup = DirectoryCleanup(root.clone());
     let fixture = root.join("fingerprint-test").join("sample.bin");
     fs::create_dir_all(

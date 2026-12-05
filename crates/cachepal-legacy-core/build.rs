@@ -3,12 +3,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// 这些 schema 校验只服务 migration-reference 模块。默认构建下这些模块不编译，
+// 校验也随之跳过——否则每次构建都要为从不运行的代码解析规则目录。
+#[cfg(feature = "migration-reference")]
 #[path = "src/cleanup/rules/declarative_schema.rs"]
 #[allow(dead_code)]
 mod declarative_schema;
+#[cfg(feature = "migration-reference")]
 #[path = "src/cleanup/cleaners/project_artifact_schema.rs"]
 #[allow(dead_code)]
 mod project_artifact_schema;
+#[cfg(feature = "migration-reference")]
 #[path = "src/cleanup/rules/protected_paths.rs"]
 #[allow(dead_code)]
 mod protected_paths;
@@ -20,43 +25,53 @@ fn main() {
     println!("cargo:rerun-if-changed=src/ai/prompts");
     prompt_schema::load()
         .unwrap_or_else(|error| panic!("AI prompt build validation failed: {error}"));
-    let manifest_directory = PathBuf::from(
-        env::var_os("CARGO_MANIFEST_DIR").expect("Cargo must provide a manifest directory"),
-    );
-    let rules_directory = manifest_directory.join("rules");
-    let filesystem_rules_directory = rules_directory.join("filesystem");
-    let project_rules_directory = rules_directory.join("project-artifacts");
-    println!("cargo:rerun-if-changed={}", rules_directory.display());
+    println!("cargo:rerun-if-changed=build.rs");
 
-    let owned_sources = load_rule_sources(&filesystem_rules_directory, "filesystem cleanup")
-        .unwrap_or_else(|error| panic!("failed to load filesystem cleanup rules: {error}"));
-    let source_references = owned_sources
-        .iter()
-        .map(|(name, content)| (name.as_str(), content.as_str()))
-        .collect::<Vec<_>>();
-    declarative_schema::parse_catalog(&source_references)
-        .unwrap_or_else(|error| panic!("declarative rule build validation failed: {error}"));
-    write_embedded_sources(
-        "embedded-cleanup-rules.rs",
-        "EMBEDDED_DECLARATIVE_RULE_SOURCES",
-        &owned_sources,
-    )
-    .unwrap_or_else(|error| panic!("failed to embed filesystem cleanup rules: {error}"));
+    // migration-reference 未启用时没有规则需要内嵌，直接返回。
+    #[cfg(not(feature = "migration-reference"))]
+    return;
 
-    let project_sources = load_rule_sources(&project_rules_directory, "project artifact")
-        .unwrap_or_else(|error| panic!("failed to load project artifact rules: {error}"));
-    let project_references = project_sources
-        .iter()
-        .map(|(name, content)| (name.as_str(), content.as_str()))
-        .collect::<Vec<_>>();
-    project_artifact_schema::parse_catalog(&project_references)
-        .unwrap_or_else(|error| panic!("project artifact rule build validation failed: {error}"));
-    write_embedded_sources(
-        "embedded-project-artifact-rules.rs",
-        "EMBEDDED_PROJECT_ARTIFACT_RULE_SOURCES",
-        &project_sources,
-    )
-    .unwrap_or_else(|error| panic!("failed to embed project artifact rules: {error}"));
+    #[cfg(feature = "migration-reference")]
+    {
+        let manifest_directory = PathBuf::from(
+            env::var_os("CARGO_MANIFEST_DIR").expect("Cargo must provide a manifest directory"),
+        );
+        let rules_directory = manifest_directory.join("rules");
+        let filesystem_rules_directory = rules_directory.join("filesystem");
+        let project_rules_directory = rules_directory.join("project-artifacts");
+        println!("cargo:rerun-if-changed={}", rules_directory.display());
+
+        let owned_sources = load_rule_sources(&filesystem_rules_directory, "filesystem cleanup")
+            .unwrap_or_else(|error| panic!("failed to load filesystem cleanup rules: {error}"));
+        let source_references = owned_sources
+            .iter()
+            .map(|(name, content)| (name.as_str(), content.as_str()))
+            .collect::<Vec<_>>();
+        declarative_schema::parse_catalog(&source_references)
+            .unwrap_or_else(|error| panic!("declarative rule build validation failed: {error}"));
+        write_embedded_sources(
+            "embedded-cleanup-rules.rs",
+            "EMBEDDED_DECLARATIVE_RULE_SOURCES",
+            &owned_sources,
+        )
+        .unwrap_or_else(|error| panic!("failed to embed filesystem cleanup rules: {error}"));
+
+        let project_sources = load_rule_sources(&project_rules_directory, "project artifact")
+            .unwrap_or_else(|error| panic!("failed to load project artifact rules: {error}"));
+        let project_references = project_sources
+            .iter()
+            .map(|(name, content)| (name.as_str(), content.as_str()))
+            .collect::<Vec<_>>();
+        project_artifact_schema::parse_catalog(&project_references).unwrap_or_else(|error| {
+            panic!("project artifact rule build validation failed: {error}")
+        });
+        write_embedded_sources(
+            "embedded-project-artifact-rules.rs",
+            "EMBEDDED_PROJECT_ARTIFACT_RULE_SOURCES",
+            &project_sources,
+        )
+        .unwrap_or_else(|error| panic!("failed to embed project artifact rules: {error}"));
+    }
 }
 
 fn load_rule_sources(

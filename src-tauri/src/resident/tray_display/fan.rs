@@ -4,7 +4,9 @@ use super::{
     labels::Labels,
 };
 use crate::resident::preference_schema::{FanDisplayMode, ResidentPreferences};
-use cachepal_legacy_core::system_resources::{fans, metrics::MetricStatus, readings::ResourceReadings};
+use cachepal_legacy_core::system_resources::{
+    fans, metrics::MetricStatus, readings::ResourceReadings,
+};
 
 pub(super) fn entry(
     values: &ResourceReadings,
@@ -223,9 +225,11 @@ mod tests {
                 .map(|rows| rows.each_ref().map(|row| row.text.as_str())),
             Some(["F1 —", "F2 2500"])
         );
-        assert!(display
-            .tooltip
-            .contains(labels.status(MetricStatus::Disconnected)));
+        assert!(
+            display
+                .tooltip
+                .contains(labels.status(MetricStatus::Disconnected))
+        );
         values.observed_at_ms = 6001;
         assert_eq!(
             entry(&values, &labels, &preferences)
@@ -271,9 +275,11 @@ mod tests {
         values.fan_speed.value.as_mut().unwrap().fans[0].rpm = None;
         assert_eq!(entry(&values, &labels, &preferences).digits, "—");
         values.fan_speed = MetricReading::ready(FanSample { fans: vec![] }, 1000);
-        assert!(entry(&values, &labels, &preferences)
-            .tooltip
-            .contains(labels.text("noFans")));
+        assert!(
+            entry(&values, &labels, &preferences)
+                .tooltip
+                .contains(labels.text("noFans"))
+        );
         for status in [
             MetricStatus::Unsupported,
             MetricStatus::Failed,

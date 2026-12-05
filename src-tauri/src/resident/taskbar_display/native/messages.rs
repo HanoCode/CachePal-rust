@@ -1,6 +1,6 @@
 //! Win32 dispatch borrows the native state only for handled messages.
 use super::super::{draw, shell_events};
-use super::{Window, UPDATE};
+use super::{UPDATE, Window};
 use crate::resident::panel;
 use std::{cell::RefCell, ptr, sync::atomic::Ordering};
 use windows_sys::Win32::{
@@ -127,6 +127,7 @@ pub(super) unsafe extern "system" fn procedure(
         }
         WM_LBUTTONUP => {
             window.update_hover(hwnd);
+            window.click();
             0
         }
         WM_RBUTTONUP | WM_CONTEXTMENU => {

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Loader2, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { ArrowRight, Loader2, RefreshCw, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { CleanWorkbenchService } from "../../bindings/github.com/HanoCode/CachePal/internal/services";
 import { Button } from "@/components/Button";
 import { Drawer } from "@/components/Drawer";
 import { SizeText } from "@/components/SizeText";
 import { AIAnalysisCard } from "@/components/AIAnalysisCard";
+import { AIExplainPanel, type ExplainSubject } from "@/components/AIExplainPanel";
 import { ToolPageShell, toolRowClass } from "@/components/ToolPageShell";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -54,6 +55,7 @@ export function CleanWorkbenchView({ onNavigate }: { onNavigate: (view: string) 
   const [undone, setUndone] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
+  const [explain, setExplain] = useState<ExplainSubject | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -200,6 +202,24 @@ export function CleanWorkbenchView({ onNavigate }: { onNavigate: (view: string) 
                 <div className="truncate text-xs text-text-muted">{e.detail}</div>
               </div>
               <SizeText bytes={e.sizeBytes} />
+              <button
+                type="button"
+                aria-label={t("AI 解读")}
+                title={t("AI 解读")}
+                onClick={() => setExplain({
+                  title: e.name,
+                  facts: {
+                    name: e.name,
+                    category: e.group,
+                    sizeBytes: e.sizeBytes,
+                    note: e.detail,
+                    selectable: e.selectable,
+                  },
+                })}
+                className="focus-ring interactive shrink-0 rounded p-1 text-text-muted hover:text-accent"
+              >
+                <Sparkles size={15} />
+              </button>
               {e.group === "installer" && (
                 <button type="button" className="flex items-center gap-1 text-xs text-accent hover:underline" onClick={() => onNavigate("installer")}>
                   {t("详情")}<ArrowRight size={12} />
@@ -234,6 +254,7 @@ export function CleanWorkbenchView({ onNavigate }: { onNavigate: (view: string) 
           </div>
         </Drawer>
       )}
+      {explain && <AIExplainPanel subject={explain} onClose={() => setExplain(null)} />}
     </>
   );
 }

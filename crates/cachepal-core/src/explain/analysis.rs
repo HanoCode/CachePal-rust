@@ -89,15 +89,29 @@ impl Domain {
     /// 给模型的领域引导：说明该域「分析什么、建议只能是什么」。
     pub fn prompt_hint(self) -> &'static str {
         match self {
-            Self::Cleanup => "分析缓存清理候选：按风险与体积排序，建议只看详情或重新扫描，不建议清除非安全项",
-            Self::DiskAnalysis => "分析磁盘占用结构：指出大目录与异常分布，建议查看详情或清理已扫描大项",
+            Self::Cleanup => {
+                "分析缓存清理候选：按风险与体积排序，建议只看详情或重新扫描，不建议清除非安全项"
+            }
+            Self::DiskAnalysis => {
+                "分析磁盘占用结构：指出大目录与异常分布，建议查看详情或清理已扫描大项"
+            }
             Self::LargeFiles => "分析大文件列表：识别可归档/占用异常的项，建议查看详情或复核删除",
             Self::Duplicates => "分析重复文件：判断值得保留的副本与去重的空间收益，只给查看类建议",
-            Self::Startup => "分析启动项：评估开机负担与可禁用项，可建议切换开关，但对系统/Apple/未知项只给查看建议",
-            Self::Uninstall => "分析已安装应用：评估占用与使用价值，可建议卸载或查看详情，保护项只给说明",
-            Self::Residues => "分析卸载残留：按风险与来源归类，可建议清理或忽略，风险限制项只给说明",
-            Self::Projects => "分析项目构建缓存：按占用与 git 状态给出清理或保留倾向，只给查看或扫描建议",
-            Self::AiAssets => "分析 AI 工具与本地模型占用：给出可迁移/归档倾向，模型权重受保护只给查看",
+            Self::Startup => {
+                "分析启动项：评估开机负担与可禁用项，可建议切换开关，但对系统/Apple/未知项只给查看建议"
+            }
+            Self::Uninstall => {
+                "分析已安装应用：评估占用与使用价值，可建议卸载或查看详情，保护项只给说明"
+            }
+            Self::Residues => {
+                "分析卸载残留：按风险与来源归类，可建议清理或忽略，风险限制项只给说明"
+            }
+            Self::Projects => {
+                "分析项目构建缓存：按占用与 git 状态给出清理或保留倾向，只给查看或扫描建议"
+            }
+            Self::AiAssets => {
+                "分析 AI 工具与本地模型占用：给出可迁移/归档倾向，模型权重受保护只给查看"
+            }
             Self::Optimization => "分析系统优化项：按影响给出逐项复核建议，只给查看详情建议",
             Self::Process => "分析进程资源占用：指出异常进程，只给查看详情建议，不提结束进程",
             Self::Registry => "分析注册表扫描结果：指出高风险项，只给查看与修复建议",
@@ -106,7 +120,9 @@ impl Domain {
             Self::Privacy => "分析隐私清理：按敏感度给复核建议，只给查看",
             Self::Update => "分析更新决策：说明风险与兼容性影响，只给查看详情建议",
             Self::History => "分析清理历史：指出失败或可撤销任务，只给查看与撤销建议",
-            Self::Cross => "跨域组合分析：综合清理、磁盘、大文件、启动、卸载等域的脱敏事实找关联，给出只读的综合建议",
+            Self::Cross => {
+                "跨域组合分析：综合清理、磁盘、大文件、启动、卸载等域的脱敏事实找关联，给出只读的综合建议"
+            }
         }
     }
 
@@ -432,7 +448,11 @@ pub fn age_and_normalize(advice: &mut [Advice]) {
 /// 非法动作/目标/证据会被丢弃；若一条有效建议都没有，则用确定性建议兜底。
 pub fn analyze(client: &AiClient, snapshot: &AnalysisSnapshot) -> AnalysisResult {
     let domain = snapshot.domain;
-    let max = if snapshot.facts.len() > 60 { 60 } else { snapshot.facts.len() };
+    let max = if snapshot.facts.len() > 60 {
+        60
+    } else {
+        snapshot.facts.len()
+    };
     let capped = cap_facts(snapshot, max);
     let status = if client.model.is_empty() {
         AnalysisStatus::Disabled
@@ -769,10 +789,12 @@ mod tests {
         assert_eq!(result.status, AnalysisStatus::Disabled);
         assert_eq!(result.source, "rule");
         // 确定性建议只含只读动作，绝不暗示删除。
-        assert!(result
-            .suggestions
-            .iter()
-            .all(|a| matches!(a.action, Action::ShowDetails | Action::RunScan)));
+        assert!(
+            result
+                .suggestions
+                .iter()
+                .all(|a| matches!(a.action, Action::ShowDetails | Action::RunScan))
+        );
     }
 
     #[test]
@@ -812,6 +834,10 @@ mod tests {
             extra: HashMap::new(),
         });
         let advice = deterministic_advice(&s);
-        assert!(advice.iter().all(|a| !a.evidence.contains(&"blocked".to_string())));
+        assert!(
+            advice
+                .iter()
+                .all(|a| !a.evidence.contains(&"blocked".to_string()))
+        );
     }
 }

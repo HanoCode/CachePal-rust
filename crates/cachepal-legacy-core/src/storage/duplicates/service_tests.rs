@@ -1785,7 +1785,9 @@ fn duplicate_hash_scheduling_uses_one_worker_for_non_solid_state_media() {
     };
     let solid_state = duplicate_hash_worker_config_from_volumes(
         std::slice::from_ref(&root),
-        &[volume(cachepal_legacy_platform::ScanConcurrency::solid_state())],
+        &[volume(
+            cachepal_legacy_platform::ScanConcurrency::solid_state(),
+        )],
         8,
     );
     assert_eq!(solid_state.worker_count, 4);
@@ -2036,7 +2038,8 @@ fn native_duplicate_deletion_failure_evidence() {
     };
     let _lock = crate::shared::operation::test_operation_lock();
     let root = PathBuf::from(
-        std::env::var_os("CACHEPAL_LEGACY_DELETE_PROBE_ROOT").expect("explicit disposable fixture root"),
+        std::env::var_os("CACHEPAL_LEGACY_DELETE_PROBE_ROOT")
+            .expect("explicit disposable fixture root"),
     );
     let scan = DuplicateFileService::find_paged_with_locations(
         vec![DuplicateScanLocation {

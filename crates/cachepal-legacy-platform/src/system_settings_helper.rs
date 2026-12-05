@@ -251,8 +251,12 @@ fn helper_paths(arguments: &[OsString]) -> PlatformResult<(MessagePaths, String)
 fn message_paths(nonce: &str) -> MessagePaths {
     let directory = std::env::temp_dir();
     MessagePaths {
-        request: directory.join(format!("cachepal-legacy-system-settings-{nonce}.request.json")),
-        response: directory.join(format!("cachepal-legacy-system-settings-{nonce}.response.json")),
+        request: directory.join(format!(
+            "cachepal-legacy-system-settings-{nonce}.request.json"
+        )),
+        response: directory.join(format!(
+            "cachepal-legacy-system-settings-{nonce}.response.json"
+        )),
     }
 }
 

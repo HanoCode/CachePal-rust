@@ -461,15 +461,19 @@ mod tests {
                 assert!(w <= 800 && h <= 600 && w > 0 && h > 0);
             }
         }
-        assert!(!Bookmark {
-            horizontal: 10_001,
-            ..Default::default()
-        }
-        .valid());
-        assert!(!Bookmark {
-            schema_version: 2,
-            ..Default::default()
-        }
-        .valid());
+        assert!(
+            !Bookmark {
+                horizontal: 10_001,
+                ..Default::default()
+            }
+            .valid()
+        );
+        assert!(
+            !Bookmark {
+                schema_version: 2,
+                ..Default::default()
+            }
+            .valid()
+        );
     }
 }

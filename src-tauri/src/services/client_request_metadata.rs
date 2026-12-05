@@ -31,7 +31,9 @@ pub(crate) fn collect(app: &tauri::AppHandle) -> OfficialRequestMetadata {
 pub(crate) fn log_request(service: &'static str, metadata: &OfficialRequestMetadata) {
     log::info!(
         "official_http_request_started service={service} request_id={} install_id_present={}",
-        cachepal_legacy_platform::diagnostics::text(metadata.request_id.as_deref().unwrap_or("none")),
+        cachepal_legacy_platform::diagnostics::text(
+            metadata.request_id.as_deref().unwrap_or("none")
+        ),
         metadata.install_id.is_some()
     );
 }

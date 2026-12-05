@@ -4,8 +4,8 @@ use std::{
     time::Instant,
 };
 
-use chrono::{TimeZone, Utc};
 use cachepal_legacy_platform::ScanOmissionCounts;
+use chrono::{TimeZone, Utc};
 use serde::{ser::SerializeMap, Serialize, Serializer};
 
 use crate::{
@@ -256,7 +256,10 @@ impl AnalysisReport {
             .single()
             .map(|time| time.format("%Y%m%d-%H%M%SZ").to_string())
             .unwrap_or_else(|| "scan".into());
-        format!("cachepal-legacy-{name}-{timestamp}.{}", self.format.extension())
+        format!(
+            "cachepal-legacy-{name}-{timestamp}.{}",
+            self.format.extension()
+        )
     }
 
     pub fn format(&self) -> AnalysisExportFormat {

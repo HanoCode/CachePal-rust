@@ -5,7 +5,9 @@ use usage_color::UsageTone;
 #[test]
 fn fan_colors_keep_rows_independent_and_clear_history_for_missing_hidden_or_changed_sources() {
     use crate::resident::preference_schema::{DisplayMetricId, FanDisplayMode};
-    use cachepal_legacy_core::system_resources::{metrics::MetricReading, readings::ResourceReadings};
+    use cachepal_legacy_core::system_resources::{
+        metrics::MetricReading, readings::ResourceReadings,
+    };
     use cachepal_legacy_platform::system_resources::fans::{FanSample, FanSpeed};
     let labels = labels::Labels::for_locale("en-US");
     let mut state = DisplayState::default();
@@ -90,12 +92,14 @@ fn fan_colors_keep_rows_independent_and_clear_history_for_missing_hidden_or_chan
     );
     preferences.usage_colors = false;
     paint(&mut state, &preferences, &mut entries);
-    assert!(entries[0]
-        .fan_rows
-        .as_ref()
-        .unwrap()
-        .iter()
-        .all(|row| row.tone == UsageTone::Normal));
+    assert!(
+        entries[0]
+            .fan_rows
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|row| row.tone == UsageTone::Normal)
+    );
     preferences.usage_colors = true;
     preferences
         .color_rules
@@ -104,12 +108,14 @@ fn fan_colors_keep_rows_independent_and_clear_history_for_missing_hidden_or_chan
         .unwrap()
         .enabled = false;
     paint(&mut state, &preferences, &mut entries);
-    assert!(entries[0]
-        .fan_rows
-        .as_ref()
-        .unwrap()
-        .iter()
-        .all(|row| row.tone == UsageTone::Normal));
+    assert!(
+        entries[0]
+            .fan_rows
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|row| row.tone == UsageTone::Normal)
+    );
     preferences
         .color_rules
         .iter_mut()
@@ -254,9 +260,11 @@ fn switching_disks_resets_hysteresis_without_resetting_cpu() {
     state
         .colors
         .apply(&mut entries, &preferences, Some("disk-a"), None, None, None);
-    assert!(entries
-        .iter()
-        .all(|entry| entry.tone == UsageTone::Critical));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.tone == UsageTone::Critical)
+    );
     state.entries = entries
         .iter()
         .cloned()
@@ -268,9 +276,11 @@ fn switching_disks_resets_hysteresis_without_resetting_cpu() {
     state
         .colors
         .apply(&mut entries, &preferences, Some("disk-a"), None, None, None);
-    assert!(entries
-        .iter()
-        .all(|entry| entry.tone == UsageTone::Critical));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.tone == UsageTone::Critical)
+    );
     state
         .colors
         .apply(&mut entries, &preferences, Some("disk-b"), None, None, None);
@@ -357,7 +367,9 @@ fn multiple_gpu_colors_follow_device_identity_across_reordering_and_removal() {
 #[test]
 fn windows_fans_use_aggregate_values_and_clear_missing_colors() {
     use crate::resident::preference_schema::FanDisplayMode;
-    use cachepal_legacy_core::system_resources::{metrics::MetricReading, readings::ResourceReadings};
+    use cachepal_legacy_core::system_resources::{
+        metrics::MetricReading, readings::ResourceReadings,
+    };
     use cachepal_legacy_platform::system_resources::fans::{FanSample, FanSpeed};
     let labels = labels::Labels::for_locale("en-US");
     let mut preferences = ResidentPreferences {
@@ -416,7 +428,9 @@ fn windows_fans_use_aggregate_values_and_clear_missing_colors() {
 fn floating_power_does_not_cross_color_threshold_before_its_displayed_value() {
     use crate::resident::color_rules::{ColorRule, DisplayColor};
     use crate::resident::preference_schema::DisplayMetricId;
-    use cachepal_legacy_core::system_resources::{metrics::MetricReading, readings::ResourceReadings};
+    use cachepal_legacy_core::system_resources::{
+        metrics::MetricReading, readings::ResourceReadings,
+    };
     use cachepal_legacy_platform::system_resources::component_power::{
         ComponentPower, ComponentPowerSource,
     };
@@ -487,7 +501,9 @@ fn native_component_power_precision_uses_independent_surface_colors() {
         color_rules::{ColorRule, DisplayColor},
         preference_schema::DisplayMetricId,
     };
-    use cachepal_legacy_core::system_resources::{metrics::MetricReading, readings::ResourceReadings};
+    use cachepal_legacy_core::system_resources::{
+        metrics::MetricReading, readings::ResourceReadings,
+    };
     use cachepal_legacy_platform::system_resources::component_power::ComponentPowerReader;
     let labels = labels::Labels::for_locale("en-US");
     let mut reader = ComponentPowerReader::default();
@@ -550,7 +566,15 @@ fn native_component_power_precision_uses_independent_surface_colors() {
             .apply(&mut floating, &preferences, None, None, None, None);
         assert_eq!(menu[0].tone, UsageTone::Critical);
         assert_eq!(floating[0].tone, UsageTone::Green);
-        println!("native_power_precision watts={:.5} threshold={} menu={} menu_tone={:?} floating={} floating_tone={:?}", values.cpu_power.value.as_ref().unwrap().watts, threshold, menu[0].digits, menu[0].tone, floating[0].digits, floating[0].tone);
+        println!(
+            "native_power_precision watts={:.5} threshold={} menu={} menu_tone={:?} floating={} floating_tone={:?}",
+            values.cpu_power.value.as_ref().unwrap().watts,
+            threshold,
+            menu[0].digits,
+            menu[0].tone,
+            floating[0].digits,
+            floating[0].tone
+        );
         return;
     }
     panic!("no suitable fractional native power sample within eight seconds");

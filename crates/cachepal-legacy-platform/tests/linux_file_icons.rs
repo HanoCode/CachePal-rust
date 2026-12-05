@@ -1,9 +1,9 @@
 #![cfg(all(target_os = "linux", feature = "linux-desktop-icons"))]
 
-use gio::prelude::AppInfoExt;
 use cachepal_legacy_platform::{
     NativeFileIconItemKind, NativeFileIconMode, NativeFileIconRequest, NativeFileIconService,
 };
+use gio::prelude::AppInfoExt;
 use std::{sync::mpsc, time::Instant};
 
 #[test]

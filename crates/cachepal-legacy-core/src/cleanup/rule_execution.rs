@@ -1103,8 +1103,10 @@ mod bulk_cleanup_tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            let path = std::env::temp_dir()
-                .join(format!("cachepal-legacy-{name}-{}-{unique}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "cachepal-legacy-{name}-{}-{unique}",
+                std::process::id()
+            ));
             fs::create_dir_all(&path).expect("create the cleanup test directory");
             Self(path)
         }

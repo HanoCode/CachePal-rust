@@ -401,8 +401,10 @@ mod tests {
         assert!(!idle.tooltip.ends_with(labels.status(MetricStatus::Stale)));
         let absent = entry(DisplayMetricId::CpuSuperFrequency, &readings(), &labels);
         assert_eq!(absent.digits, "—");
-        assert!(absent
-            .tooltip
-            .ends_with(labels.status(MetricStatus::Unsupported)));
+        assert!(
+            absent
+                .tooltip
+                .ends_with(labels.status(MetricStatus::Unsupported))
+        );
     }
 }

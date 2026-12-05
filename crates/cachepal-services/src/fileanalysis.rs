@@ -1,5 +1,6 @@
 //! 阶段 C 文件分析：大文件、重复文件、安装包与自定义清理规则。
 
+use blake3;
 use cachepal_core::clean::{self, CleanOptions, Ledger, Method};
 use cachepal_core::diskanalysis::CancelToken;
 use cachepal_core::rule::{Kind, PathMode, Registry, Risk};
@@ -8,7 +9,6 @@ use cachepal_core::scan::Candidate;
 use cachepal_core::trash::{self, Trash};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use blake3;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -42,6 +42,8 @@ struct LargeScan {
     min_bytes: i64,
     entries: Vec<FileInfo>,
     skipped: i64,
+    /// 遍历期达到文件数上限：后续文件被丢弃，结果不完整。
+    truncated: bool,
 }
 #[derive(Debug, Clone)]
 struct DupGroup {
@@ -291,85 +293,87 @@ fn collect_files(
     // 去重集合与结果只在合并时加锁，避免每个文件都争用全局状态。
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                if token.is_cancelled() {
-                    break;
-                }
-                let Some(dir) = queue.lock().ok().and_then(|mut q| q.pop_front()) else {
-                    break;
-                };
-
-                let mut local_files = Vec::new();
-                let mut local_dirs = Vec::new();
-                let mut local_skipped = 0i64;
-                let mut local_bytes = 0i64;
-                let entries = match std::fs::read_dir(&dir) {
-                    Ok(entries) => entries,
-                    Err(_) => {
-                        if let Ok(mut state) = shared.lock() {
-                            state.skipped += 1;
-                        }
-                        continue;
-                    }
-                };
-                for entry in entries.flatten() {
+            scope.spawn(|| {
+                loop {
                     if token.is_cancelled() {
                         break;
                     }
-                    let Ok(kind) = entry.file_type() else {
-                        local_skipped += 1;
-                        continue;
+                    let Some(dir) = queue.lock().ok().and_then(|mut q| q.pop_front()) else {
+                        break;
                     };
-                    if kind.is_dir() {
-                        local_dirs.push(entry.path());
-                        continue;
-                    }
-                    if !kind.is_file() {
-                        continue;
-                    }
-                    let Ok(meta) = entry.metadata() else {
-                        local_skipped += 1;
-                        continue;
-                    };
-                    let id = inode(&meta);
-                    let info = file_info(&meta, &entry.path());
-                    local_bytes = local_bytes.saturating_add(info.size.max(0));
-                    local_files.push((id, info));
-                }
 
-                let (count, bytes) = {
-                    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    state.skipped += local_skipped;
-                    state.bytes_scanned = state.bytes_scanned.saturating_add(local_bytes);
-                    for (id, info) in local_files {
-                        if state.files.len() >= FILE_LIMIT {
-                            state.truncated = true;
-                            break;
-                        }
-                        if id != (0, 0) && !state.seen.insert(id) {
+                    let mut local_files = Vec::new();
+                    let mut local_dirs = Vec::new();
+                    let mut local_skipped = 0i64;
+                    let mut local_bytes = 0i64;
+                    let entries = match std::fs::read_dir(&dir) {
+                        Ok(entries) => entries,
+                        Err(_) => {
+                            if let Ok(mut state) = shared.lock() {
+                                state.skipped += 1;
+                            }
                             continue;
                         }
-                        state.files.push(info);
+                    };
+                    for entry in entries.flatten() {
+                        if token.is_cancelled() {
+                            break;
+                        }
+                        let Ok(kind) = entry.file_type() else {
+                            local_skipped += 1;
+                            continue;
+                        };
+                        if kind.is_dir() {
+                            local_dirs.push(entry.path());
+                            continue;
+                        }
+                        if !kind.is_file() {
+                            continue;
+                        }
+                        let Ok(meta) = entry.metadata() else {
+                            local_skipped += 1;
+                            continue;
+                        };
+                        let id = inode(&meta);
+                        let info = file_info(&meta, &entry.path());
+                        local_bytes = local_bytes.saturating_add(info.size.max(0));
+                        local_files.push((id, info));
                     }
-                    (state.files.len() as i64, state.bytes_scanned)
-                };
-                if let Some(emit) = emit {
-                    let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
-                    emit_scan_progress(
-                        Some(emit),
-                        event,
-                        task,
-                        "analyzing",
-                        &dir.to_string_lossy(),
-                        count,
-                        bytes,
-                        &mut last,
-                        started,
-                        false,
-                    );
-                }
-                if let Ok(mut q) = queue.lock() {
-                    q.extend(local_dirs);
+
+                    let (count, bytes) = {
+                        let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        state.skipped += local_skipped;
+                        state.bytes_scanned = state.bytes_scanned.saturating_add(local_bytes);
+                        for (id, info) in local_files {
+                            if state.files.len() >= FILE_LIMIT {
+                                state.truncated = true;
+                                break;
+                            }
+                            if id != (0, 0) && !state.seen.insert(id) {
+                                continue;
+                            }
+                            state.files.push(info);
+                        }
+                        (state.files.len() as i64, state.bytes_scanned)
+                    };
+                    if let Some(emit) = emit {
+                        let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
+                        emit_scan_progress(
+                            Some(emit),
+                            event,
+                            task,
+                            "analyzing",
+                            &dir.to_string_lossy(),
+                            count,
+                            bytes,
+                            &mut last,
+                            started,
+                            false,
+                        );
+                    }
+                    if let Ok(mut q) = queue.lock() {
+                        q.extend(local_dirs);
+                    }
                 }
             });
         }
@@ -392,15 +396,149 @@ fn collect_files(
     (state.files, skipped + state.skipped, state.truncated)
 }
 
+/// 平台原生批量枚举快路：一次 syscall 读取目录项与属性，只对大文件候选补一次 stat。
+/// 平台不支持或扫描中途失败时返回 None，由调用方回退到可移植遍历；失败的分量结果一律丢弃。
+fn collect_files_native(
+    roots: &[String],
+    token: &CancelToken,
+    emit: Option<&EmitFn>,
+    event: &str,
+    task: &str,
+) -> Option<(Vec<FileInfo>, i64, bool)> {
+    use cachepal_legacy_platform::{
+        FastAnalysisQuery, FastAnalysisRecord, NameExclusions, Platform, ScanPurpose,
+        current_platform,
+    };
+
+    const FILE_LIMIT: usize = 200_000;
+    // 平台 LargeFiles 候选按「分配字节」筛选，稀疏文件分配字节可能为 0。
+    // 这里把候选阈值放到 0，只为兜住零分配字节的文件；正常文件改用批量枚举
+    // 自带的 logical_bytes（AnalysisFile）判断，避免对每个文件补一次 stat。
+    let candidate_floor = 0u64;
+    let exclusions = NameExclusions::default();
+    let no_exclusions: &[PathBuf] = &[];
+    let is_cancelled = || token.is_cancelled();
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+    let mut analysis_paths = HashSet::new();
+    let mut skipped = 0i64;
+    let mut truncated = false;
+    let mut files_checked = 0i64;
+    let mut bytes_checked = 0i64;
+    let mut last_emit: Option<Instant> = None;
+    let started = Instant::now();
+
+    for root in roots {
+        if token.is_cancelled() {
+            return None;
+        }
+        let root_path = expand(root);
+        if !root_path.exists() {
+            skipped += 1;
+            continue;
+        }
+        let query = FastAnalysisQuery {
+            // AnalysisFile 在每目录内按上限保留；取足够大以获得全部文件的逻辑大小。
+            retained_file_limit: FILE_LIMIT,
+            name_exclusions: &exclusions,
+            excluded_roots: no_exclusions,
+            root: &root_path,
+            purpose: ScanPurpose::Analysis,
+            large_file_minimum_bytes: candidate_floor,
+            should_prune_directory: |_| false,
+        };
+        let result = current_platform().fast_analysis_records(
+            query,
+            &is_cancelled,
+            &mut |path, batch_files, batch_bytes| {
+                files_checked = files_checked.saturating_add(batch_files as i64);
+                bytes_checked = bytes_checked.saturating_add(batch_bytes as i64);
+                if let Some(emit) = emit {
+                    emit_scan_progress(
+                        Some(emit),
+                        event,
+                        task,
+                        "analyzing",
+                        &path.to_string_lossy(),
+                        files_checked,
+                        bytes_checked,
+                        &mut last_emit,
+                        started,
+                        false,
+                    );
+                }
+            },
+            &mut |record| {
+                let path = match record {
+                    FastAnalysisRecord::AnalysisFile(file) => {
+                        let path = file.path;
+                        analysis_paths.insert(path.clone());
+                        // 批量元数据已有逻辑大小；只有大文件才需要补 stat 取 inode。
+                        if (file.logical_bytes as i64) < LARGE_CANDIDATE_FLOOR_BYTES {
+                            return Ok(());
+                        }
+                        path
+                    }
+                    FastAnalysisRecord::LargeFileCandidate(path) => {
+                        // 已被批量元数据覆盖的文件不再补 stat；零分配字节的稀疏文件只走这里。
+                        if analysis_paths.contains(&path) {
+                            return Ok(());
+                        }
+                        path
+                    }
+                    _ => return Ok(()),
+                };
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    return Ok(());
+                };
+                if !meta.file_type().is_file() || (meta.len() as i64) < LARGE_CANDIDATE_FLOOR_BYTES {
+                    return Ok(());
+                }
+                let id = inode(&meta);
+                if id != (0, 0) && !seen.insert(id) {
+                    return Ok(());
+                }
+                if files.len() >= FILE_LIMIT {
+                    truncated = true;
+                    return Ok(());
+                }
+                files.push(file_info(&meta, &path));
+                Ok(())
+            },
+        );
+        match result {
+            Ok(Some(summary)) => skipped += summary.root_skipped_count as i64,
+            Ok(None) | Err(_) => return None,
+        }
+    }
+
+    if let Some(emit) = emit {
+        emit_scan_progress(
+            Some(emit),
+            event,
+            task,
+            "analyzing",
+            "",
+            files_checked,
+            bytes_checked,
+            &mut last_emit,
+            started,
+            true,
+        );
+    }
+    Some((files, skipped, truncated))
+}
+
 fn large_json(task: &str, scan: &LargeScan, min_bytes: i64) -> Value {
     let floor = large_floor(min_bytes);
     let filtered: Vec<_> = scan.entries.iter().filter(|e| e.size >= floor).collect();
     let total: i64 = filtered.iter().map(|e| e.size).sum();
     let total_count = filtered.len();
-    let truncated = total_count > LARGE_RESULT_LIMIT;
+    let page_truncated = total_count > LARGE_RESULT_LIMIT;
     let returned: Vec<_> = filtered.into_iter().take(LARGE_RESULT_LIMIT).collect();
     json!({"taskId": task, "roots": scan.roots, "scannedAt": now(), "minBytes": floor,
-        "totalBytes": total, "totalCount": total_count, "returnedCount": returned.len(), "truncated": truncated,
+        "totalBytes": total, "totalCount": total_count, "returnedCount": returned.len(),
+        "truncated": page_truncated || scan.truncated, "scanTruncated": scan.truncated,
         "skippedCount": scan.skipped, "entries": returned.iter().map(|e| json!({
             "name": e.name, "path": e.path, "parentPath": e.parent, "size": e.size, "modified": e.modified
         })).collect::<Vec<_>>()})
@@ -723,6 +861,11 @@ fn start_large(roots: Vec<String>, min_bytes: i64) -> String {
     start_large_files(roots, min_bytes, None)
 }
 
+/// 前端「快速扫描（仅 macOS）」通过第三个参数传入；缺省仍为全量遍历。
+fn large_quick_mode(args: &[Value]) -> bool {
+    args.get(2).and_then(Value::as_str) == Some("quick")
+}
+
 fn start_large_files(roots: Vec<String>, min_bytes: i64, matched: Option<Vec<FileInfo>>) -> String {
     let task = task_id("large");
     let token = CancelToken::new();
@@ -739,18 +882,24 @@ fn start_large_files(roots: Vec<String>, min_bytes: i64, matched: Option<Vec<Fil
     };
     let worker_task = task.clone();
     std::thread::spawn(move || {
-        let (mut entries, skipped) = match matched {
-            Some(files) => (files, 0),
-            None => {
-                let (files, skipped, _) = collect_files(
+        let (mut entries, skipped, truncated) = match matched {
+            Some(files) => (files, 0, false),
+            None => collect_files_native(
+                &roots,
+                &token,
+                Some(&emit),
+                "sysmaint:largefiles:progress",
+                &worker_task,
+            )
+            .unwrap_or_else(|| {
+                collect_files(
                     &roots,
                     &token,
                     Some(&emit),
                     "sysmaint:largefiles:progress",
                     &worker_task,
-                );
-                (files, skipped)
-            }
+                )
+            }),
         };
         entries.retain(|e| e.size >= large_floor(min_bytes));
         entries.sort_by(|a, b| b.size.cmp(&a.size).then(a.path.cmp(&b.path)));
@@ -764,6 +913,7 @@ fn start_large_files(roots: Vec<String>, min_bytes: i64, matched: Option<Vec<Fil
             min_bytes,
             entries,
             skipped,
+            truncated,
         };
         let value = large_json(&worker_task, &scan, min_bytes);
         let mut s = service().lock().unwrap();
@@ -879,6 +1029,7 @@ fn start_large_spotlight(
             min_bytes,
             entries,
             skipped: 0,
+            truncated: false,
         };
         let value = large_json(&worker_task, &scan, min_bytes);
         let mut s = service().lock().unwrap();
@@ -1509,7 +1660,12 @@ pub fn dispatch(call: &str, args: Vec<Value>) -> Option<Value> {
                 .unwrap_or(100)
                 .max(0)
                 .saturating_mul(1024 * 1024);
-            Some(json!(start_large(roots, min)))
+            let quick = large_quick_mode(&args);
+            Some(json!(if quick {
+                start_large_spotlight(roots, min, None)
+            } else {
+                start_large(roots, min)
+            }))
         }
         "LargeFilesService.ScanCustom" => {
             let scan_id = args.first().and_then(Value::as_str).unwrap_or("");
@@ -1809,8 +1965,13 @@ mod tests {
         std::fs::write(&a, b"same-content").unwrap();
         std::fs::write(&b, b"same-content").unwrap();
         let emit: EmitFn = Arc::new(|_, _| {});
-        let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
+        let (files, skipped, _) = collect_files(
+            &[root.to_string_lossy().into_owned()],
+            &CancelToken::new(),
+            None,
+            "",
+            "",
+        );
         let scan = build_duplicates(
             files,
             1,
@@ -1851,8 +2012,13 @@ mod tests {
         std::fs::write(&a, b"same-content").unwrap();
         std::fs::write(&b, b"same-content").unwrap();
         let emit: EmitFn = Arc::new(|_, _| {});
-        let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
+        let (files, skipped, _) = collect_files(
+            &[root.to_string_lossy().into_owned()],
+            &CancelToken::new(),
+            None,
+            "",
+            "",
+        );
         let scan = build_duplicates(
             files,
             1,
@@ -1892,8 +2058,13 @@ mod tests {
         std::fs::write(root.join("a.bin"), b"same-content").unwrap();
         std::fs::write(root.join("b.bin"), b"same-content").unwrap();
         std::fs::write(root.join("c.bin"), b"different!").unwrap();
-        let (files, skipped, _) =
-            collect_files(&[root.to_string_lossy().into_owned()], &CancelToken::new(), None, "", "");
+        let (files, skipped, _) = collect_files(
+            &[root.to_string_lossy().into_owned()],
+            &CancelToken::new(),
+            None,
+            "",
+            "",
+        );
         let emit: EmitFn = Arc::new(|_, _| {});
         let scan = build_duplicates(
             files,
@@ -1936,6 +2107,7 @@ mod tests {
             min_bytes: 1 << 20,
             entries,
             skipped: 0,
+            truncated: false,
         };
         let value = large_json("t", &scan, 1 << 20);
         assert_eq!(value["minBytes"], LARGE_CANDIDATE_FLOOR_BYTES);
@@ -1960,11 +2132,41 @@ mod tests {
             min_bytes: LARGE_CANDIDATE_FLOOR_BYTES,
             entries,
             skipped: 0,
+            truncated: false,
         };
         let value = large_json("t", &scan, LARGE_CANDIDATE_FLOOR_BYTES);
         assert_eq!(value["totalCount"], LARGE_RESULT_LIMIT + 1);
         assert_eq!(value["returnedCount"], LARGE_RESULT_LIMIT);
         assert_eq!(value["truncated"], true);
+    }
+
+    #[test]
+    fn collection_truncation_is_reported_even_with_few_entries() {
+        let scan = LargeScan {
+            roots: vec!["/tmp".into()],
+            min_bytes: LARGE_CANDIDATE_FLOOR_BYTES,
+            entries: Vec::new(),
+            skipped: 0,
+            truncated: true,
+        };
+        let value = large_json("t", &scan, LARGE_CANDIDATE_FLOOR_BYTES);
+        assert_eq!(value["truncated"], true);
+        assert_eq!(value["scanTruncated"], true);
+    }
+
+    #[test]
+    fn quick_mode_comes_from_third_scan_argument() {
+        assert!(large_quick_mode(&[
+            json!(["/tmp"]),
+            json!(100),
+            json!("quick"),
+        ]));
+        assert!(!large_quick_mode(&[json!(["/tmp"]), json!(100)]));
+        assert!(!large_quick_mode(&[
+            json!(["/tmp"]),
+            json!(100),
+            json!("full"),
+        ]));
     }
 
     #[test]

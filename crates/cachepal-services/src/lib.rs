@@ -66,8 +66,8 @@ pub fn dispatch(call: &str, args: Vec<Value>) -> ServiceEnvelope {
     };
     if let Some(key) = business_cancel {
         let token_cancelled = sysmaint::request_cancel(key);
-        let slim_cancelled = key == "winsxs"
-            && cachepal_core::sysmaint_slim::cancel_winsxs_analyze();
+        let slim_cancelled =
+            key == "winsxs" && cachepal_core::sysmaint_slim::cancel_winsxs_analyze();
         return ServiceEnvelope::value(json!(token_cancelled || slim_cancelled));
     }
     // 扫描开始时换发令牌：旧扫描的取消请求不会误伤新扫描。
@@ -108,11 +108,33 @@ pub fn dispatch(call: &str, args: Vec<Value>) -> ServiceEnvelope {
     {
         return ServiceEnvelope::value(value);
     }
-    if let Ok(mut guard) = engine::engine().lock()
-        && let Some(value) = guard.dispatch(call, args.clone())
-    {
+    // ── 无锁快速路径 ──────────────────────────────────────────────────
+    // 扫描进度与最近一次扫描摘要存放在独立的 RwLock 快照里（见 engine::ScanSnapshot）。
+    // 这两个调用必须在拿 Engine 锁之前返回，否则扫描持锁期间前端进度条会
+    // 停住、LastScan 会一直转圈直到扫描结束。
+    match call {
+        "TaskService.ScanProgress" => {
+            let (active, done, total) = engine::scan_progress_snapshot();
+            return ServiceEnvelope::value(json!({"active": active, "done": done, "total": total}));
+        }
+        "TaskService.LastScan" => {
+            return ServiceEnvelope::value(
+                engine::last_scan_summary()
+                    .map(|summary| (*summary).clone())
+                    .unwrap_or(Value::Null),
+            );
+        }
+        _ => {}
+    }
+    // 锁毒化时取回内部状态继续分派：一次 panic 不应让后续所有调用
+    // 静默降级成 NotImplemented（前端会误判为「功能未实现」而非「出错了」）。
+    let mut guard = engine::engine()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(value) = guard.dispatch(call, args.clone()) {
         return ServiceEnvelope::value(value);
     }
+    drop(guard);
     match call {
         "AuditService.Matrix" => ServiceEnvelope::value(feature_services::audit_matrix()),
         "AuditService.List" => ServiceEnvelope::value(feature_services::audit_list()),
@@ -522,7 +544,11 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
             Some(feature_services::analyze_system(&current, &req))
         }
         "AiExplainService.CancelExplain" => {
-            let id = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let id = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some(json!(feature_services::cancel_explain(&id)))
         }
         "AiExplainService.TestAIConnection" => {
@@ -540,7 +566,10 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
         "AppUpdatesService.CachedUpdates" => Some(feature_services::appupdates_cached()),
         "AppUpdatesService.Supported" => Some(feature_services::appupdates_supported()),
         "AppUpdatesService.Upgrade" => Some(feature_services::appupdates_upgrade()),
-        "AIAgentsService.List" => Some(feature_services::ai_agents_list()),
+        "AIAgentsService.List" => {
+            let stage = args.first().and_then(Value::as_str).unwrap_or("details");
+            Some(feature_services::ai_agents_list_stage(stage))
+        }
         "AIAgentsService.MCPDeclarations" => Some(feature_services::ai_mcp_declarations()),
         "AIAgentsService.Trash" => Some(feature_services::ai_agents_trash(&str_list(0))),
         "AIAgentsService.Undo" => {
@@ -554,19 +583,27 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
             let input: Result<aianalysis::SnapshotInput, _> = serde_json::from_value(raw);
             match input {
                 Ok(input) => Some(aianalysis::analyze(&aianalysis::snapshot_from_input(input))),
-                Err(error) => Some(json!({"error": error.to_string(), "status": "invalid_response"})),
+                Err(error) => {
+                    Some(json!({"error": error.to_string(), "status": "invalid_response"}))
+                }
             }
         }
         // AnalyzeResult：前端传「域 + 该域已有扫描结果 JSON」，后端按域做字段白名单
         // 与路径脱敏，再生成分析。避免前端手工构造事实导致误传完整路径。
         "AIAnalysisService.AnalyzeResult" => {
-            let domain = args.first().and_then(Value::as_str).unwrap_or("").to_string();
+            let domain = args
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let payload = args.get(1).cloned().unwrap_or(Value::Null);
             if domain.is_empty() {
                 return Some(json!({"error": "domain is required", "status": "invalid_response"}));
             }
             if !payload.is_object() {
-                return Some(json!({"error": "payload must be a scan result object", "status": "invalid_response"}));
+                return Some(
+                    json!({"error": "payload must be a scan result object", "status": "invalid_response"}),
+                );
             }
             let snapshot = aianalysis::snapshot_from_result(&domain, &payload);
             Some(aianalysis::analyze(&snapshot))
@@ -576,7 +613,12 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
             let domain = args.get(1).and_then(Value::as_str).unwrap_or("cleanup");
             let useful = args.get(2).and_then(Value::as_bool).unwrap_or(false);
             let index = args.get(3).and_then(Value::as_u64).unwrap_or(0) as usize;
-            Some(aianalysis::record_feedback(snapshot_id, domain, useful, index))
+            Some(aianalysis::record_feedback(
+                snapshot_id,
+                domain,
+                useful,
+                index,
+            ))
         }
         "AIAnalysisService.FeedbackStats" => Some(aianalysis::feedback_stats()),
         "AIAnalysisService.AnalyzeCross" => {
@@ -584,7 +626,9 @@ fn dispatch_features(call: &str, args: Vec<Value>) -> Option<Value> {
             let input: Result<aianalysis::CrossInput, _> = serde_json::from_value(raw);
             match input {
                 Ok(input) => Some(aianalysis::analyze_cross(input)),
-                Err(error) => Some(json!({"error": error.to_string(), "status": "invalid_response"})),
+                Err(error) => {
+                    Some(json!({"error": error.to_string(), "status": "invalid_response"}))
+                }
             }
         }
         _ => None,
@@ -771,6 +815,23 @@ mod tests {
         let json = serde_json::to_value(result).unwrap();
         assert_eq!(json["kind"], "value");
         assert_eq!(json["value"], true);
+    }
+
+    #[test]
+    fn read_only_scan_queries_do_not_wait_for_the_engine_lock() {
+        // 故意持有 Engine 锁，模拟扫描进行中。
+        // ScanProgress / LastScan 读的是独立 RwLock 快照，必须立即返回。
+        // 若哪天有人把这两个调用挪回 Engine 分派内部，这个测试会死锁而不是静默变慢。
+        let _guard = engine::engine()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        let progress = serde_json::to_value(dispatch("TaskService.ScanProgress", vec![])).unwrap();
+        assert_eq!(progress["kind"], "value");
+        assert!(progress["value"]["active"].is_boolean());
+
+        let last = serde_json::to_value(dispatch("TaskService.LastScan", vec![])).unwrap();
+        assert_eq!(last["kind"], "value");
     }
 
     #[test]

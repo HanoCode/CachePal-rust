@@ -313,8 +313,10 @@ mod tests {
     #[test]
     #[ignore = "exports production messages to an explicit private artifact file without network IO"]
     fn export_ai_evaluation_messages() {
-        let input = std::env::var_os("CACHEPAL_LEGACY_AI_EVAL_INPUT").expect("explicit corpus file");
-        let output = std::env::var_os("CACHEPAL_LEGACY_AI_EVAL_OUTPUT").expect("explicit output file");
+        let input =
+            std::env::var_os("CACHEPAL_LEGACY_AI_EVAL_INPUT").expect("explicit corpus file");
+        let output =
+            std::env::var_os("CACHEPAL_LEGACY_AI_EVAL_OUTPUT").expect("explicit output file");
         let cases: Vec<serde_json::Value> =
             serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
         assert!(!cases.is_empty() && cases.len() <= 64);
@@ -784,7 +786,8 @@ mod tests {
             } else {
                 ReasoningMode::Disabled
             };
-        let module = std::env::var("CACHEPAL_LEGACY_AI_TEST_MODULE").unwrap_or_else(|_| "cleanup".into());
+        let module =
+            std::env::var("CACHEPAL_LEGACY_AI_TEST_MODULE").unwrap_or_else(|_| "cleanup".into());
         let language =
             std::env::var("CACHEPAL_LEGACY_AI_TEST_LANGUAGE").unwrap_or_else(|_| "zh-CN".into());
         let fixtures: Vec<serde_json::Value> = serde_json::from_str(include_str!(

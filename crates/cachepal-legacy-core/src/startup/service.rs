@@ -522,8 +522,12 @@ fn change_item_result(
                 error.code(),
                 Some(platform_error_detail(&error)),
                 match error.mutation_state() {
-                    cachepal_legacy_platform::PlatformMutationState::NotAttempted => "not_attempted",
-                    cachepal_legacy_platform::PlatformMutationState::MayHaveChanged => "may_have_changed",
+                    cachepal_legacy_platform::PlatformMutationState::NotAttempted => {
+                        "not_attempted"
+                    }
+                    cachepal_legacy_platform::PlatformMutationState::MayHaveChanged => {
+                        "may_have_changed"
+                    }
                 },
             );
             StartupChangeItemResult {

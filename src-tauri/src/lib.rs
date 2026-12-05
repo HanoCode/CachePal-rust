@@ -14,9 +14,9 @@ fn restore_main_window_state(app: &tauri::AppHandle) {
         log::warn!("window_state_restore_skipped reason=main_window_missing");
         return;
     };
-    if let Err(error) = window.restore_state(
-        StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
-    ) {
+    if let Err(error) =
+        window.restore_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+    {
         log::warn!("window_state_restore_failed label={MAIN_WINDOW_LABEL} error={error}");
     }
 }
@@ -70,6 +70,10 @@ pub fn run() {
             commands::ai_explain,
             commands::ai_settings_get,
             commands::ai_settings_save,
+            commands::ai_begin,
+            commands::ai_cancel,
+            commands::ai_chat_stream,
+            commands::ai_assistant_facts,
             commands::system_notify,
             commands::system_autostart_enabled,
             commands::system_autostart_set,
@@ -83,6 +87,7 @@ pub fn run() {
             // CachePal 常驻监控：原生托盘、悬浮窗、面板与内存释放。
             commands::resident::monitoring_get_reading,
             commands::resident::monitoring_refresh,
+            commands::resident::resident_app_icon,
             commands::resident::monitoring_reset_network_traffic,
             commands::resident::monitoring_release_memory,
             commands::resident::monitoring_quit_application,
@@ -117,6 +122,7 @@ pub fn run() {
             commands::resident::resident_floating_page,
         ])
         .setup(|app| {
+            app.manage(commands::AiStreamState::default());
             system::install(app.handle())?;
 
             // CachePal 常驻监控；WebView2 崩溃恢复仅在 Windows 可用。
@@ -132,7 +138,7 @@ pub fn run() {
             // 确保tray窗口存在
             let tray_window = app.get_webview_window(system::TRAY_LABEL);
             log::info!("Tray window during setup: {}", tray_window.is_some());
-            
+
             // 后台常驻任务：自动清理 / 自动扫描 / 低磁盘监视 / 自动更新检查。
             system::background::start(app.handle().clone());
             {
@@ -153,9 +159,12 @@ pub fn run() {
                 let emit: EmitFn = std::sync::Arc::new(move |name, payload| {
                     let _ = handle.emit(name, payload);
                 });
-                if let Ok(mut guard) = engine::engine().lock() {
-                    guard.set_emit(emit);
-                }
+                // 锁毒化时仍要注入 emit：否则进度事件永远推不出来，
+                // 前端表现为「扫描没有任何动效」且无从排查。
+                engine::engine()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .set_emit(emit);
             }
             Ok(())
         })
@@ -164,6 +173,7 @@ pub fn run() {
 
     app.run(|_app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            #[cfg(not(target_os = "macos"))]
             system::tray::stop_animation();
             #[cfg(target_os = "macos")]
             resident::panel::shutdown(_app);

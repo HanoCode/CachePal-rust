@@ -1,5 +1,4 @@
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::{GetLastError, HANDLE},
         System::{
@@ -8,6 +7,7 @@ use windows_sys::{
             Threading::GetCurrentProcess,
         },
     },
+    core::w,
 };
 
 type IsWow64Process2Fn = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;

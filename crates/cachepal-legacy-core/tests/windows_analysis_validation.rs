@@ -42,7 +42,8 @@ fn standard_analysis_on_selected_root() {
     let root = std::env::var("CACHEPAL_LEGACY_ANALYSIS_VALIDATION_ROOT")
         .expect("set the explicitly selected scan root");
     let evidence = PathBuf::from(
-        std::env::var_os("CACHEPAL_LEGACY_ANALYSIS_VALIDATION_DIR").expect("set the evidence directory"),
+        std::env::var_os("CACHEPAL_LEGACY_ANALYSIS_VALIDATION_DIR")
+            .expect("set the evidence directory"),
     );
     fs::create_dir_all(&evidence).unwrap();
     let run = evidence.join(format!("scan-{}", std::process::id()));

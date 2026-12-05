@@ -414,8 +414,10 @@ mod tests {
 
     #[test]
     fn root_enumeration_error_does_not_expose_the_private_path() {
-        let private_root =
-            std::env::temp_dir().join(format!("cachepal-legacy-private-root-{}-Δ", std::process::id()));
+        let private_root = std::env::temp_dir().join(format!(
+            "cachepal-legacy-private-root-{}-Δ",
+            std::process::id()
+        ));
         assert!(
             !private_root.exists(),
             "the missing-root fixture must not already exist"

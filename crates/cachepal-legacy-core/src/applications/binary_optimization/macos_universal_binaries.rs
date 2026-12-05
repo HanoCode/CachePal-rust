@@ -679,8 +679,9 @@ mod platform {
         let bundle_parent = application_bundle_path
             .parent()
             .ok_or_else(|| "the application bundle has no parent directory".to_string())?;
-        let transaction_path =
-            bundle_parent.join(format!(".{bundle_name}.cachepal-legacy-{operation_id}-{index}"));
+        let transaction_path = bundle_parent.join(format!(
+            ".{bundle_name}.cachepal-legacy-{operation_id}-{index}"
+        ));
         if transaction_path.exists() {
             return Err("a previous optimization artifact is still present".to_string());
         }

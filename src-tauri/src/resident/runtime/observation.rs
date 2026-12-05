@@ -66,20 +66,20 @@ impl ObservationState {
             }
             Task::Disk => cache.fail_disk_capacity(MetricStatus::Failed),
             Task::Memory => cache.fail_memory_overview(MetricStatus::Failed),
-            Task::MemoryProcesses => {
-                cache.memory_processes(cachepal_legacy_core::system_resources::metrics::MetricReading {
+            Task::MemoryProcesses => cache.memory_processes(
+                cachepal_legacy_core::system_resources::metrics::MetricReading {
                     status: MetricStatus::Failed,
                     sampled_at_ms: None,
                     value: None,
-                })
-            }
-            Task::CpuProcesses => {
-                cache.cpu_processes(cachepal_legacy_core::system_resources::metrics::MetricReading {
+                },
+            ),
+            Task::CpuProcesses => cache.cpu_processes(
+                cachepal_legacy_core::system_resources::metrics::MetricReading {
                     status: MetricStatus::Failed,
                     sampled_at_ms: None,
                     value: None,
-                })
-            }
+                },
+            ),
             Task::DiskIo => cache.fail_disk_io(MetricStatus::Failed),
             Task::Gpu => {
                 cache.fail(MetricId::Gpu, MetricStatus::Failed);
@@ -171,12 +171,13 @@ impl ObservationState {
             Ok(Observation::Cpu { identity, sample }) => {
                 cache.cpu_identity(identity);
                 if let Err(error) = &sample {
-                    let status =
-                        if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported {
-                            MetricStatus::Unsupported
-                        } else {
-                            MetricStatus::Failed
-                        };
+                    let status = if error.code()
+                        == cachepal_legacy_platform::PlatformErrorCode::Unsupported
+                    {
+                        MetricStatus::Unsupported
+                    } else {
+                        MetricStatus::Failed
+                    };
                     if previous_status != status {
                         log::warn!(
                             "resident_sample_failed metric=Cpu code={:?} error={}",
@@ -258,7 +259,8 @@ impl ObservationState {
                     Err(error) => {
                         let status = if missing_selection {
                             MetricStatus::Disconnected
-                        } else if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported
+                        } else if error.code()
+                            == cachepal_legacy_platform::PlatformErrorCode::Unsupported
                         {
                             MetricStatus::Unsupported
                         } else {
@@ -332,7 +334,10 @@ impl ObservationState {
                                 Ok(_) => "observation expired".into(),
                                 Err(error) => cachepal_legacy_platform::diagnostics::text(&error),
                             };
-                            log::warn!("resident_memory_processes_failed sampled_at_ms={at} observed_at_ms={} error={error}", completion.timestamp_ms);
+                            log::warn!(
+                                "resident_memory_processes_failed sampled_at_ms={at} observed_at_ms={} error={error}",
+                                completion.timestamp_ms
+                            );
                         }
                         self.memory_process_failed = true;
                         cache.memory_processes(MetricReading {

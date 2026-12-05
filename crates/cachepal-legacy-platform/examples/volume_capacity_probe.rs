@@ -1,6 +1,8 @@
 //! Aggregate capacity parity and latency, without collecting file contents or volume IDs.
 //! Run with `cargo run -p cachepal-legacy-platform --example volume_capacity_probe`.
-use cachepal_legacy_platform::{current_platform, system_identity, system_resources::disk, Platform};
+use cachepal_legacy_platform::{
+    current_platform, system_identity, system_resources::disk, Platform,
+};
 use std::time::Instant;
 
 fn measure(name: &str, count: usize, mut query: impl FnMut()) {

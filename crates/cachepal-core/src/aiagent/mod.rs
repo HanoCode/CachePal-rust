@@ -499,6 +499,28 @@ pub fn scan(home: &str, a: &Agent) -> AgentScan {
     out
 }
 
+/// 只检测注册表里的 agent 安装状态，不测量缓存/会话体积。
+/// 供 UI 第一阶段快速渲染 agent 卡片；明细由 `scan_all` 异步补齐。
+pub fn detect_all(home: &str, agents: &[Agent]) -> Vec<AgentScan> {
+    let scanned_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    agents
+        .iter()
+        .map(|a| AgentScan {
+            key: a.key.clone(),
+            name: a.name.clone(),
+            desc: a.desc.clone(),
+            icon: a.icon.clone(),
+            logo: a.logo.clone(),
+            installed: detect_installed(home, a),
+            home_path: a.home_path.clone(),
+            items: Vec::new(),
+            total_bytes: 0,
+            scanned_at: scanned_at.clone(),
+            last_file_activity_days_ago: -1,
+        })
+        .collect()
+}
+
 /// 扫描注册表里的全部 agent（最多 4 个 worker 并行，单次扫描内共享测量）。
 pub fn scan_all(home: &str, agents: &[Agent]) -> Vec<AgentScan> {
     let measurements: std::sync::Mutex<HashMap<PathBuf, (i64, i64)>> =

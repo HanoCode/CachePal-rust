@@ -22,10 +22,12 @@ fn component_power_collects_on_intel_and_apple_silicon_with_panels_hidden() {
         }
     }
     state.preferences.lock().unwrap().enabled = false;
-    assert!(state
-        .demands(false)
-        .iter()
-        .all(|demand| !demand.component_power));
+    assert!(
+        state
+            .demands(false)
+            .iter()
+            .all(|demand| !demand.component_power)
+    );
 }
 
 #[test]
@@ -74,10 +76,12 @@ fn disk_health_prepares_only_the_selected_disk_while_resident_is_enabled() {
     assert!(demands[..4].iter().all(|demand| !demand.disk_health));
     state.preferences.lock().unwrap().enabled = false;
     state.catalogue.store(2, Ordering::Relaxed);
-    assert!(state
-        .demands(false)
-        .iter()
-        .all(|demand| !demand.disk_health));
+    assert!(
+        state
+            .demands(false)
+            .iter()
+            .all(|demand| !demand.disk_health)
+    );
 }
 
 #[test]
@@ -165,10 +169,12 @@ fn macos_temperature_history_is_independent_of_display_selection() {
         cfg!(target_os = "macos")
     );
     state.preferences.lock().unwrap().enabled = false;
-    assert!(state
-        .demands(false)
-        .iter()
-        .all(|demand| !demand.active && !demand.temperature));
+    assert!(
+        state
+            .demands(false)
+            .iter()
+            .all(|demand| !demand.active && !demand.temperature)
+    );
 }
 
 #[test]
@@ -519,10 +525,12 @@ fn display_catalogue_respects_optional_sensor_choices_and_platform_capabilities(
         assert_eq!(previous.detailed, current.detailed);
     }
     state.preferences.lock().unwrap().enabled = false;
-    assert!(state
-        .demands(false)
-        .iter()
-        .all(|demand| !demand.battery && !demand.system_power && !demand.fan_speed));
+    assert!(
+        state
+            .demands(false)
+            .iter()
+            .all(|demand| !demand.battery && !demand.system_power && !demand.fan_speed)
+    );
 }
 
 #[test]
@@ -553,10 +561,12 @@ fn system_power_history_survives_hidden_panels_and_all_page_selections() {
         serde_json::to_value(&*state.preferences.lock().unwrap()).unwrap()
     );
     state.preferences.lock().unwrap().enabled = false;
-    assert!(state
-        .demands(false)
-        .iter()
-        .all(|demand| !demand.system_power));
+    assert!(
+        state
+            .demands(false)
+            .iter()
+            .all(|demand| !demand.system_power)
+    );
 }
 
 #[test]

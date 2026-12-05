@@ -205,7 +205,7 @@ export const settings: Record<string, unknown> = {
   aiReasoning: "default",
   aiTemperature: null,
   aiMaxTokens: null,
-  aiTimeoutMs: 8000,
+  aiTimeoutMs: 600000,
   aiBatchSize: 20,
   aiCustomHeaders: [],
   modelPrices: [],

@@ -6,11 +6,11 @@ use super::{
     text_layout::{self, Alignment, Run, TextStyle},
 };
 use windows_sys::{
-    core::w,
     Win32::{
         Foundation::{HWND, RECT},
         Graphics::Gdi::*,
     },
+    core::w,
 };
 
 pub unsafe fn paint(

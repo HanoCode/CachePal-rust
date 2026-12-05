@@ -1,10 +1,10 @@
 //! Prepare one health observation; later panel visits retain the slow cadence.
 use cachepal_legacy_platform::{
+    PlatformResult,
     system_resources::{
         disk::ResourceVolume,
         disk_health::{self, DiskHealth},
     },
-    PlatformResult,
 };
 
 #[derive(Default)]
@@ -82,7 +82,9 @@ impl HealthSampler {
         self.attempted_at = Some(now_ms);
         self.retry_ms = match &result {
             Ok(_) => 300_000,
-            Err(error) if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported => {
+            Err(error)
+                if error.code() == cachepal_legacy_platform::PlatformErrorCode::Unsupported =>
+            {
                 300_000
             }
             Err(_) => 30_000,
@@ -105,7 +107,11 @@ impl HealthSampler {
                     value.status,
                     value.ata.as_ref().map(|ata| ata.profile),
                     value.ata.as_ref().map_or(0, |ata| ata.attributes.len()),
-                    value.ata.as_ref().map_or(0, |ata| ata.attributes.iter().filter(|value| value.decoded.is_some()).count())
+                    value.ata.as_ref().map_or(0, |ata| ata
+                        .attributes
+                        .iter()
+                        .filter(|value| value.decoded.is_some())
+                        .count())
                 ),
                 Err(error) => log::info!(
                     "disk_health_state volume={} outcome=unavailable code={:?} error={}",
@@ -158,11 +164,13 @@ mod tests {
         };
         assert!(reader.read_with(&volume, 1000, missing).is_some());
         assert_eq!(reader.cached.as_ref().unwrap().0, 1000);
-        assert!(reader
-            .read_with(&volume, 1001, || panic!(
-                "cached capability must not reopen storage"
-            ))
-            .is_none());
+        assert!(
+            reader
+                .read_with(&volume, 1001, || panic!(
+                    "cached capability must not reopen storage"
+                ))
+                .is_none()
+        );
         assert_eq!(
             reader.cached.as_ref().unwrap().0,
             1000,
